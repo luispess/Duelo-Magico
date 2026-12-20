@@ -25,7 +25,7 @@ fun MobaGlSurface(
         GLSurfaceView(context).apply {
             setEGLContextClientVersion(2)
             preserveEGLContextOnPause = true
-            setRenderer(MobaGlRenderer(simulation))
+            setRenderer(MobaGlRenderer(context, simulation))
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
     }

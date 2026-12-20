@@ -188,11 +188,11 @@ class TowerEntity(
     val lane: Lane,
     val x: Float,
     val z: Float,
-    val maxHp: Float = 1150f
+    val maxHp: Float = 2400f,
+    var attackDamage: Float = 78f
 ) {
     var hp: Float = maxHp
-    var attackRange: Float = 9.2f
-    var attackDamage: Float = 62f
+    var attackRange: Float = 10.2f
     var attackTimer: Float = 0f
     var targetId: String? = null
     var hitFlash: Float = 0f
@@ -205,11 +205,11 @@ class NexusEntity(
     val team: Team,
     val x: Float,
     val z: Float,
-    val maxHp: Float = 2400f
+    val maxHp: Float = 4800f
 ) {
     var hp: Float = maxHp
-    var attackRange: Float = 10.5f
-    var attackDamage: Float = 75f
+    var attackRange: Float = 12.0f
+    var attackDamage: Float = 96f
     var attackTimer: Float = 0f
     var targetId: String? = null
     var hitFlash: Float = 0f

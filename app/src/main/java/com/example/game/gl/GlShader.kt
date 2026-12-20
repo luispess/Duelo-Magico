@@ -1,11 +1,15 @@
 package com.example.game.gl
 
+import android.content.Context
+import android.graphics.BitmapFactory
 import android.opengl.GLES20
+import android.opengl.GLUtils
 
 class GlShader {
     val programId: Int
     val aPosition: Int
     val aNormal: Int
+    val aTexCoord: Int
     val uMvp: Int
     val uModel: Int
     val uColor: Int
@@ -14,6 +18,9 @@ class GlShader {
     val uCamPos: Int
     val uEmissive: Int
     val uFlash: Int
+    val uUseTex: Int
+    val uTexScale: Int
+    val uTexture: Int
 
     init {
         val vs = compile(GLES20.GL_VERTEX_SHADER, VERTEX_SHADER)
@@ -27,6 +34,7 @@ class GlShader {
 
         aPosition = GLES20.glGetAttribLocation(programId, "aPosition")
         aNormal = GLES20.glGetAttribLocation(programId, "aNormal")
+        aTexCoord = GLES20.glGetAttribLocation(programId, "aTexCoord")
         uMvp = GLES20.glGetUniformLocation(programId, "uMvp")
         uModel = GLES20.glGetUniformLocation(programId, "uModel")
         uColor = GLES20.glGetUniformLocation(programId, "uColor")
@@ -35,6 +43,9 @@ class GlShader {
         uCamPos = GLES20.glGetUniformLocation(programId, "uCamPos")
         uEmissive = GLES20.glGetUniformLocation(programId, "uEmissive")
         uFlash = GLES20.glGetUniformLocation(programId, "uFlash")
+        uUseTex = GLES20.glGetUniformLocation(programId, "uUseTex")
+        uTexScale = GLES20.glGetUniformLocation(programId, "uTexScale")
+        uTexture = GLES20.glGetUniformLocation(programId, "uTexture")
     }
 
     fun use() {
@@ -49,17 +60,41 @@ class GlShader {
     }
 
     companion object {
+        fun loadTexture(context: Context, resId: Int): Int {
+            val texIds = IntArray(1)
+            GLES20.glGenTextures(1, texIds, 0)
+            val id = texIds[0]
+            if (id == 0) return 0
+
+            val opts = BitmapFactory.Options().apply { inScaled = false }
+            val bitmap = BitmapFactory.decodeResource(context.resources, resId, opts) ?: return 0
+
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR_MIPMAP_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_REPEAT)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_REPEAT)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+            GLES20.glGenerateMipmap(GLES20.GL_TEXTURE_2D)
+            bitmap.recycle()
+            return id
+        }
+
         private const val VERTEX_SHADER = """
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform vec2 uTexScale;
             attribute vec3 aPosition;
             attribute vec3 aNormal;
+            attribute vec2 aTexCoord;
             varying vec3 vNormal;
             varying vec3 vWorldPos;
+            varying vec2 vTexCoord;
             void main() {
                 vec4 worldPos = uModel * vec4(aPosition, 1.0);
                 vWorldPos = worldPos.xyz;
                 vNormal = mat3(uModel[0].xyz, uModel[1].xyz, uModel[2].xyz) * aNormal;
+                vTexCoord = aTexCoord * uTexScale;
                 gl_Position = uMvp * vec4(aPosition, 1.0);
             }
         """
@@ -72,22 +107,28 @@ class GlShader {
             uniform vec3 uCamPos;
             uniform float uEmissive;
             uniform float uFlash;
+            uniform float uUseTex;
+            uniform sampler2D uTexture;
             varying vec3 vNormal;
             varying vec3 vWorldPos;
+            varying vec2 vTexCoord;
             void main() {
+                vec3 texSample = texture2D(uTexture, vTexCoord).rgb;
+                // Soft blend preserving painted highlights and shading even under tinting
+                vec3 baseRgb = mix(uColor.rgb, uColor.rgb * (texSample * 1.42 + 0.16), uUseTex);
                 vec3 n = normalize(vNormal);
                 float diff = max(dot(n, normalize(uLightDir)), 0.0);
-                float hemi = n.y * 0.25 + 0.52;
-                float rim = pow(1.0 - max(dot(n, normalize(uCamPos - vWorldPos)), 0.0), 2.5);
-                vec3 lit = uColor.rgb * (hemi * 0.68 + diff * 0.65) + vec3(0.28, 0.36, 0.58) * rim * 0.24;
-                // Warm golden fill tint from the Order side & emerald tint from Dark side
-                float warmBias = clamp((-vWorldPos.x - vWorldPos.z + 18.0) / 52.0, 0.0, 1.0);
-                lit += vec3(0.08, 0.045, 0.01) * warmBias * (1.0 - uEmissive);
-                lit += vec3(0.01, 0.06, 0.04) * (1.0 - warmBias) * (1.0 - uEmissive);
-                vec3 col = mix(lit, uColor.rgb * 1.25, uEmissive);
+                float hemi = n.y * 0.25 + 0.56;
+                float rim = pow(1.0 - max(dot(n, normalize(uCamPos - vWorldPos)), 0.0), 2.4);
+                vec3 lit = baseRgb * (hemi * 0.72 + diff * 0.68) + vec3(0.32, 0.42, 0.68) * rim * 0.26;
+                // Warm Order golden bounce vs Cool Dark emerald bounce
+                float warmBias = clamp((-vWorldPos.x - vWorldPos.z + 24.0) / 86.0, 0.0, 1.0);
+                lit += vec3(0.085, 0.048, 0.012) * warmBias * (1.0 - uEmissive);
+                lit += vec3(0.012, 0.068, 0.045) * (1.0 - warmBias) * (1.0 - uEmissive);
+                vec3 col = mix(lit, baseRgb * 1.28, uEmissive);
                 col = mix(col, vec3(1.0, 0.96, 0.90), uFlash);
                 float dist = length(uCamPos - vWorldPos);
-                float fog = clamp((dist - 28.0) / 48.0, 0.0, 0.68);
+                float fog = clamp((dist - 36.0) / 68.0, 0.0, 0.64);
                 col = mix(col, uFogColor, fog * (1.0 - uEmissive * 0.75));
                 gl_FragColor = vec4(col, uColor.a);
             }

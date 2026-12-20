@@ -176,14 +176,14 @@ class MobaSimulation(
             val enemiesPool = remaining.take(3)
 
             // Order team (Player in MID)
-            heroes.add(HeroEntity("h_player", playerDef, Team.ORDER, true, Lane.MID, -21.5f, -21.5f))
-            heroes.add(HeroEntity("h_ally_top", alliesPool[0], Team.ORDER, false, Lane.TOP, -25.5f, -19.5f))
-            heroes.add(HeroEntity("h_ally_bot", alliesPool[1], Team.ORDER, false, Lane.BOT, -19.5f, -25.5f))
+            heroes.add(HeroEntity("h_player", playerDef, Team.ORDER, true, Lane.MID, -32.5f, -32.5f))
+            heroes.add(HeroEntity("h_ally_top", alliesPool[0], Team.ORDER, false, Lane.TOP, -39.5f, -29.0f))
+            heroes.add(HeroEntity("h_ally_bot", alliesPool[1], Team.ORDER, false, Lane.BOT, -29.0f, -39.5f))
 
             // Dark team
-            heroes.add(HeroEntity("h_enemy_mid", enemiesPool[0], Team.DARK, false, Lane.MID, 21.5f, 21.5f))
-            heroes.add(HeroEntity("h_enemy_top", enemiesPool[1], Team.DARK, false, Lane.TOP, 19.5f, 25.5f))
-            heroes.add(HeroEntity("h_enemy_bot", enemiesPool[2], Team.DARK, false, Lane.BOT, 25.5f, 19.5f))
+            heroes.add(HeroEntity("h_enemy_mid", enemiesPool[0], Team.DARK, false, Lane.MID, 32.5f, 32.5f))
+            heroes.add(HeroEntity("h_enemy_top", enemiesPool[1], Team.DARK, false, Lane.TOP, 29.0f, 39.5f))
+            heroes.add(HeroEntity("h_enemy_bot", enemiesPool[2], Team.DARK, false, Lane.BOT, 39.5f, 29.0f))
 
             showBanner("A BATALHA COMEÇOU!", false, 2.8f)
             audio.playCast(0.9f)
@@ -193,8 +193,18 @@ class MobaSimulation(
     private fun spawnArenaStructures() {
         nexuses.add(NexusEntity("nexus_order", Team.ORDER, ArenaLayout.ORDER_NEXUS.x, ArenaLayout.ORDER_NEXUS.z))
         nexuses.add(NexusEntity("nexus_dark", Team.DARK, ArenaLayout.DARK_NEXUS.x, ArenaLayout.DARK_NEXUS.z))
-        for ((team, lane, pos) in ArenaLayout.TOWER_POSITIONS) {
-            towers.add(TowerEntity("tower_${team.name}_${lane.name}", team, lane, pos.x, pos.z))
+        for (tw in ArenaLayout.TOWER_SPAWNS) {
+            towers.add(
+                TowerEntity(
+                    id = "tower_${tw.team.name}_${tw.idSuffix}",
+                    team = tw.team,
+                    lane = tw.lane,
+                    x = tw.pos.x,
+                    z = tw.pos.z,
+                    maxHp = tw.maxHp,
+                    attackDamage = tw.damage
+                )
+            )
         }
     }
 
@@ -288,10 +298,10 @@ class MobaSimulation(
             if (bannerTimer <= 0f) bannerText = null
         }
 
-        // Spawn minion waves
+        // Spawn larger, more frequent minion waves (up to 68 active!)
         waveTimer -= dt
-        if (waveTimer <= 0f && minions.size < 36) {
-            waveTimer = 17.5f
+        if (waveTimer <= 0f && minions.size < 68) {
+            waveTimer = 15.5f
             spawnMinionWave()
         }
 
@@ -346,24 +356,28 @@ class MobaSimulation(
             val base = if (team == Team.ORDER) ArenaLayout.ORDER_NEXUS else ArenaLayout.DARK_NEXUS
             for (lane in lanes) {
                 val offsetSign = if (team == Team.ORDER) 1f else -1f
-                for (i in 0 until 2) {
-                    val spread = (i - 0.5f) * 1.4f
+                // 5 minions per lane per team: 3 melee vanguard + 2 ranged magic casters
+                for (i in 0 until 5) {
+                    val isCaster = i >= 3
+                    val row = if (isCaster) i - 3 else i
+                    val lateral = if (isCaster) (row - 0.5f) * 1.9f else (row - 1f) * 1.75f
+                    val forward = if (isCaster) 2.6f else 5.2f
                     val ox = when (lane) {
-                        Lane.TOP -> base.x + spread
-                        Lane.BOT -> base.x + offsetSign * (2.5f + i * 1.4f)
-                        Lane.MID -> base.x + offsetSign * (2.2f + i * 1.2f)
+                        Lane.TOP -> base.x + lateral - offsetSign * 2.2f
+                        Lane.BOT -> base.x + offsetSign * forward
+                        Lane.MID -> base.x + offsetSign * forward + lateral * 0.7f
                     }
                     val oz = when (lane) {
-                        Lane.TOP -> base.z + offsetSign * (2.5f + i * 1.4f)
-                        Lane.BOT -> base.z + spread
-                        Lane.MID -> base.z + offsetSign * (2.2f + i * 1.2f)
+                        Lane.TOP -> base.z + offsetSign * forward
+                        Lane.BOT -> base.z + lateral - offsetSign * 2.2f
+                        Lane.MID -> base.z + offsetSign * forward - lateral * 0.7f
                     }
                     minions.add(
                         MinionEntity(
                             id = "m_${nextEntityId++}",
                             team = team,
                             lane = lane,
-                            isCaster = i == 1,
+                            isCaster = isCaster,
                             x = ox,
                             z = oz,
                             waypointIndex = 0
@@ -632,6 +646,27 @@ class MobaSimulation(
                 m.z = res.z
                 m.walkPhase += dt * 8f
             }
+        }
+
+        // Soft separation force so large 5-minion waves form wide living battle lines
+        var sepX = 0f
+        var sepZ = 0f
+        for (other in minions) {
+            if (other === m || !other.isAlive) continue
+            val dx = m.x - other.x
+            val dz = m.z - other.z
+            val dSq = dx * dx + dz * dz
+            if (dSq > 0.001f && dSq < 1.96f) {
+                val d = sqrt(dSq)
+                val push = (1.4f - d) * 1.8f
+                sepX += (dx / d) * push
+                sepZ += (dz / d) * push
+            }
+        }
+        if (sepX != 0f || sepZ != 0f) {
+            val res = ArenaLayout.resolveCollision(m.x + sepX * dt, m.z + sepZ * dt, 0.48f)
+            m.x = res.x
+            m.z = res.z
         }
     }
 
@@ -1422,10 +1457,10 @@ class MobaSimulation(
         return sx to sy
     }
 
-    // Minimap aligned to diagonal camera view: ORDER bottom-center, DARK top-center
+    // Minimap aligned to diagonal camera view on expanded 104x104 map
     private fun toMinimap(x: Float, z: Float): Vec2 {
-        val u = (0.5f + (-x + z) / 118f).coerceIn(0.04f, 0.96f)
-        val v = (0.5f - (x + z) / 118f).coerceIn(0.04f, 0.96f)
+        val u = (0.5f + (-x + z) / 184f).coerceIn(0.04f, 0.96f)
+        val v = (0.5f - (x + z) / 184f).coerceIn(0.04f, 0.96f)
         return Vec2(u, v)
     }
 

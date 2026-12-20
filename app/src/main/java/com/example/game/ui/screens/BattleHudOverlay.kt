@@ -93,7 +93,7 @@ fun BattleHudOverlay(
             // Left: Minimap
             MinimapWidget(
                 dots = hud.minimapDots,
-                modifier = Modifier.size(96.dp)
+                modifier = Modifier.size(108.dp)
             )
 
             // Center: Scoreboard Pill
