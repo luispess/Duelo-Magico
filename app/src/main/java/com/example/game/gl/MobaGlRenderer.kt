@@ -118,8 +118,10 @@ class MobaGlRenderer(
                 drawArena(time)
                 drawStructures(time)
                 drawAmbientLife(time)
+                drawNeutralMonsters(time)
                 drawMinions(time)
                 drawHeroes(time)
+                drawTacticalOverlays(time)
                 drawEffects(time)
             }
         }
@@ -148,12 +150,15 @@ class MobaGlRenderer(
             }
             else -> {
                 val p = simulation.playerHero
-                val goalX = p?.x ?: 0f
-                val goalZ = p?.z ?: 0f
+                val aim = simulation.aimPreview
+                // Smooth Wild Rift Camera Look-Ahead toward active aim or movement direction
+                val lookX = if (aim.active) aim.dirX * 3.8f else (simulation.joyY * 0.707f - simulation.joyX * 0.707f) * 2.2f
+                val lookZ = if (aim.active) aim.dirZ * 3.8f else (simulation.joyY * 0.707f + simulation.joyX * 0.707f) * 2.2f
+                val goalX = (p?.x ?: 0f) + lookX
+                val goalZ = (p?.z ?: 0f) + lookZ
                 val lerp = (dt * 7.5f).coerceIn(0f, 1f)
                 camTargetX += (goalX - camTargetX) * lerp
                 camTargetZ += (goalZ - camTargetZ) * lerp
-                // Slightly wider tactical pullback for the larger 104x104 map
                 camEyeX = camTargetX - 13.5f + sx
                 camEyeY = 22.0f
                 camEyeZ = camTargetZ - 13.5f + sz
@@ -527,6 +532,148 @@ class MobaGlRenderer(
         if (h.stunTimer > 0f) {
             drawMesh(ring, x, yBase + 3.05f * scale, z, 1.1f * scale, 1f, 1.1f * scale, time * 260f, 1f, 0.92f, 0.3f, 0.92f, 1f, 0f)
         }
+
+        // Golden / Emerald Dragon Soul Buff Aura circling hero feet!
+        val hasDragon = (h.team == Team.ORDER && simulation.orderHasDragonBuff) ||
+            (h.team == Team.DARK && simulation.darkHasDragonBuff)
+        if (hasDragon && simulation.mode == AppScreen.PLAYING) {
+            drawMesh(
+                ring, x, yBase + 0.14f, z, 2.75f * scale, 1f, 2.75f * scale, -time * 95f,
+                if (isOrder) 1f else 0.2f, if (isOrder) 0.72f else 1f, if (isOrder) 0.18f else 0.55f,
+                0.78f, 1f, 0f
+            )
+        }
+
+        // Recall sapphire vortex ring rising around hero
+        if (h.recallTimer > 0f) {
+            val ry = ((time * 2.4f) % 2.4f)
+            drawMesh(ring, x, yBase + 0.2f + ry, z, 2.1f * scale, 1f, 2.1f * scale, time * 180f, 0.35f, 0.80f, 1.0f, 0.85f, 1f, 0f)
+            drawMesh(ring, x, yBase + 0.10f, z, 2.6f * scale, 1f, 2.6f * scale, -time * 90f, 0.55f, 0.90f, 1.0f, 0.72f, 1f, 0f)
+        }
+    }
+
+    private fun drawNeutralMonsters(time: Float) {
+        // Epic Dragon Pit stone circle marker
+        drawMesh(ring, com.example.game.engine.ArenaLayout.DRAGON_PIT.x, 0.08f, com.example.game.engine.ArenaLayout.DRAGON_PIT.z, 9.6f, 1f, 9.6f, time * 12f, 1f, 0.52f, 0.16f, 0.48f, 0.9f, 0f)
+
+        for (mon in simulation.monsters) {
+            if (!mon.isAlive) continue
+            val deg = Math.toDegrees(mon.facingAngle.toDouble()).toFloat()
+            val fwdX = sin(mon.facingAngle)
+            val fwdZ = cos(mon.facingAngle)
+            val rightX = cos(mon.facingAngle)
+            val rightZ = -sin(mon.facingAngle)
+
+            if (mon.kind == MonsterKind.RIVER_DRAGON) {
+                val hover = 1.65f + sin(mon.animPhase) * 0.45f
+                val wingFlap = sin(mon.animPhase * 1.4f) * 0.45f
+                drawMesh(disc, mon.x, 0.08f, mon.z, 3.8f, 1f, 3.8f, 0f, 0.02f, 0.02f, 0.04f, 0.55f, 0f, 0f)
+                // Body & glowing magma chest
+                drawMesh(sphere, mon.x, hover, mon.z, 2.1f, 1.55f, 2.8f, deg, 0.58f, 0.14f, 0.12f, 1f, 0.1f, mon.hitFlash, texRobe, 2f, 2f)
+                drawMesh(sphere, mon.x + fwdX * 1.45f, hover + 0.85f, mon.z + fwdZ * 1.45f, 1.15f, 1.05f, 1.45f, deg, 0.72f, 0.18f, 0.12f, 1f, 0.12f, mon.hitFlash)
+                // Golden horns & glowing fire eyes
+                drawMesh(cone, mon.x + fwdX * 1.15f + rightX * 0.42f, hover + 1.55f, mon.z + fwdZ * 1.15f + rightZ * 0.42f, 0.25f, 0.95f, 0.25f, deg, 0.98f, 0.82f, 0.35f, 1f, 0.3f, 0f)
+                drawMesh(cone, mon.x + fwdX * 1.15f - rightX * 0.42f, hover + 1.55f, mon.z + fwdZ * 1.15f - rightZ * 0.42f, 0.25f, 0.95f, 0.25f, deg, 0.98f, 0.82f, 0.35f, 1f, 0.3f, 0f)
+                // Fiery articulated sweeping wings
+                drawMesh(box, mon.x + rightX * 2.25f, hover + 0.55f + wingFlap, mon.z + rightZ * 2.25f, 3.2f, 0.18f, 1.6f, deg - 18f, 0.88f, 0.32f, 0.12f, 0.96f, 0.35f, mon.hitFlash)
+                drawMesh(box, mon.x - rightX * 2.25f, hover + 0.55f + wingFlap, mon.z - rightZ * 2.25f, 3.2f, 0.18f, 1.6f, deg + 18f, 0.88f, 0.32f, 0.12f, 0.96f, 0.35f, mon.hitFlash)
+                // Tail & ember core glow
+                drawMesh(cone, mon.x - fwdX * 2.15f, hover - 0.15f, mon.z - fwdZ * 2.15f, 0.85f, 2.2f, 0.85f, deg, 0.48f, 0.12f, 0.10f, 1f, 0f, mon.hitFlash)
+                drawMesh(sphere, mon.x + fwdX * 1.8f, hover + 0.72f, mon.z + fwdZ * 1.8f, 0.42f, 0.42f, 0.42f, 0f, 1.0f, 0.76f, 0.22f, 0.95f, 1f, 0f)
+            } else {
+                // Rocky Forest Troll jungle camp
+                val bob = abs(sin(mon.animPhase)) * 0.16f
+                drawMesh(disc, mon.x, 0.06f, mon.z, 2.0f, 1f, 2.0f, 0f, 0.02f, 0.03f, 0.04f, 0.5f, 0f, 0f)
+                drawMesh(taperedCyl, mon.x, 0.95f + bob, mon.z, 1.55f, 1.85f, 1.35f, deg, 0.36f, 0.44f, 0.34f, 1f, 0f, mon.hitFlash, texStone, 2f, 2f)
+                drawMesh(sphere, mon.x, 2.05f + bob, mon.z, 0.88f, 0.88f, 0.88f, deg, 0.42f, 0.50f, 0.38f, 1f, 0f, mon.hitFlash, texStone, 1.5f, 1.5f)
+                drawMesh(sphere, mon.x + fwdX * 0.42f, 2.12f + bob, mon.z + fwdZ * 0.42f, 0.20f, 0.20f, 0.20f, 0f, 0.35f, 1.0f, 0.58f, 1f, 1f, 0f)
+                drawMesh(box, mon.x + rightX * 0.95f, 1.15f + bob, mon.z + rightZ * 0.95f, 0.45f, 1.25f, 0.45f, deg, 0.32f, 0.24f, 0.18f, 1f, 0f, mon.hitFlash)
+            }
+        }
+    }
+
+    private fun drawTacticalOverlays(time: Float) {
+        if (simulation.mode != AppScreen.PLAYING) return
+        val player = simulation.playerHero ?: return
+        if (!player.isAlive) return
+
+        GLES20.glDepthMask(false)
+
+        // 1. Target Lock Reticle Ring beneath player's active target (Wild Rift clarity!)
+        val lockId = simulation.lockedTargetId
+        if (lockId != null) {
+            val tx: Float; val tz: Float; val rad: Float
+            val hTarget = simulation.heroes.firstOrNull { it.id == lockId && it.isAlive }
+            val mTarget = simulation.minions.firstOrNull { it.id == lockId && it.isAlive }
+            val monTarget = simulation.monsters.firstOrNull { it.id == lockId && it.isAlive }
+            val twTarget = simulation.towers.firstOrNull { it.id == lockId && it.isAlive }
+            val nxTarget = simulation.nexuses.firstOrNull { it.id == lockId && it.isAlive }
+            when {
+                hTarget != null -> { tx = hTarget.x; tz = hTarget.z; rad = 2.65f }
+                mTarget != null -> { tx = mTarget.x; tz = mTarget.z; rad = 1.6f }
+                monTarget != null -> { tx = monTarget.x; tz = monTarget.z; rad = if (monTarget.kind == MonsterKind.RIVER_DRAGON) 4.4f else 2.6f }
+                twTarget != null -> { tx = twTarget.x; tz = twTarget.z; rad = 4.2f }
+                nxTarget != null -> { tx = nxTarget.x; tz = nxTarget.z; rad = 6.4f }
+                else -> { tx = 0f; tz = 0f; rad = 0f }
+            }
+            if (rad > 0f) {
+                drawMesh(ring, tx, 0.12f, tz, rad, 1f, rad, time * 85f, 1.0f, 0.25f, 0.28f, 0.90f, 1f, 0f)
+            }
+        }
+
+        // 2. Pulsing Crimson Tower Aggro Laser Line from attacking enemy tower to player!
+        for (tw in simulation.towers) {
+            if (tw.team == Team.DARK && tw.isAlive && tw.targetId == player.id) {
+                val dx = player.x - tw.x
+                val dz = player.z - tw.z
+                val len = hypot(dx, dz).coerceAtLeast(0.1f)
+                val yaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+                val pulse = 0.72f + sin(time * 18f) * 0.25f
+                drawMesh(box, (tw.x + player.x) * 0.5f, 2.8f, (tw.z + player.z) * 0.5f, 0.14f, 0.14f, len, yaw, 1f, 0.15f, 0.20f, pulse, 1f, 0f)
+            }
+        }
+
+        // 3. Live 3D Aim-on-Drag Skill Reticle!
+        val aim = simulation.aimPreview
+        if (aim.active) {
+            val c = if (aim.cancelling) 0xFFFF3344.toInt() else aim.colorRgb
+            val r = red(c); val g = green(c); val b = blue(c)
+            // Outer range halo around player
+            drawMesh(ring, player.x, 0.11f, player.z, aim.range * 2f, 1f, aim.range * 2f, 0f, r, g, b, 0.42f, 1f, 0f)
+
+            when (aim.effectType) {
+                SkillEffectType.AOE_BURST, SkillEffectType.GROUND_ZONE -> {
+                    val d = aim.range * aim.distFraction
+                    val cx = player.x + aim.dirX * d
+                    val cz = player.z + aim.dirZ * d
+                    drawMesh(disc, cx, 0.12f, cz, aim.radius * 2f, 1f, aim.radius * 2f, 0f, r, g, b, 0.26f, 1f, 0f)
+                    drawMesh(ring, cx, 0.15f, cz, aim.radius * 2f, 1f, aim.radius * 2f, time * 45f, r, g, b, 0.92f, 1f, 0f)
+                }
+                SkillEffectType.SHIELD_HEAL -> {
+                    drawMesh(disc, player.x, 0.12f, player.z, aim.radius * 2f, 1f, aim.radius * 2f, 0f, r, g, b, 0.22f, 1f, 0f)
+                    drawMesh(ring, player.x, 0.15f, player.z, aim.radius * 2f, 1f, aim.radius * 2f, -time * 35f, r, g, b, 0.88f, 1f, 0f)
+                }
+                else -> {
+                    // Directional skillshot arrow beam on the ground!
+                    val len = aim.range.coerceAtLeast(3f)
+                    val cx = player.x + aim.dirX * (len * 0.5f)
+                    val cz = player.z + aim.dirZ * (len * 0.5f)
+                    val yaw = Math.toDegrees(atan2(aim.dirX.toDouble(), aim.dirZ.toDouble())).toFloat()
+                    drawMesh(box, cx, 0.13f, cz, aim.radius * 0.8f, 0.04f, len, yaw, r, g, b, 0.34f, 1f, 0f)
+                    drawMesh(box, cx, 0.15f, cz, 0.18f, 0.04f, len, yaw, 1f, 1f, 1f, 0.85f, 1f, 0f)
+                    val tipX = player.x + aim.dirX * len
+                    val tipZ = player.z + aim.dirZ * len
+                    drawMesh(sphere, tipX, 0.20f, tipZ, 0.65f, 0.3f, 0.65f, 0f, r, g, b, 0.92f, 1f, 0f)
+                }
+            }
+        }
+
+        // Faint basic attack range indicator while holding attack button
+        if (simulation.basicAttackHeld && !aim.active) {
+            drawMesh(ring, player.x, 0.09f, player.z, player.def.attackRange * 2f, 1f, player.def.attackRange * 2f, 0f, 1f, 0.85f, 0.45f, 0.22f, 1f, 0f)
+        }
+
+        GLES20.glDepthMask(true)
     }
 
     private fun drawEffects(time: Float) {

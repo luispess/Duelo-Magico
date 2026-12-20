@@ -112,13 +112,33 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
         simulation.joyY = y
     }
 
-    fun setBasicAttackHeld(held: Boolean) {
+    fun setBasicAttackHeld(held: Boolean, mode: AttackTargetMode = AttackTargetMode.AUTO) {
         simulation.basicAttackHeld = held
-        if (held) simulation.playerTriggerBasicAttack()
+        if (held) simulation.playerTriggerBasicAttack(mode)
+    }
+
+    fun triggerTargetedAttack(mode: AttackTargetMode) {
+        simulation.playerTriggerBasicAttack(mode)
+    }
+
+    fun updateSkillAim(slot: SkillSlot, dragX: Float, dragY: Float, cancelling: Boolean) {
+        simulation.updateSkillAim(slot, dragX, dragY, cancelling)
+    }
+
+    fun releaseSkillAim(slot: SkillSlot) {
+        simulation.releaseSkillAim(slot)
     }
 
     fun castSkill(slot: SkillSlot) {
         simulation.playerCastSkill(slot)
+    }
+
+    fun castFlash() {
+        simulation.playerCastFlash()
+    }
+
+    fun castHealSpell() {
+        simulation.playerCastHealSpell()
     }
 
     fun recallToBase() {

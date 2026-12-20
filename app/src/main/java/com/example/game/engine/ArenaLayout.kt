@@ -42,6 +42,15 @@ object ArenaLayout {
     val ORDER_NEXUS = Vec2(-37.5f, -37.5f)
     val DARK_NEXUS = Vec2(37.5f, 37.5f)
 
+    // Epic Wild Rift-style River Dragon Pit & Jungle Troll Camps
+    val DRAGON_PIT = Vec2(16.0f, -16.0f)
+    val JUNGLE_CAMPS = listOf(
+        Vec2(-22.0f, 10.5f),
+        Vec2(-10.5f, 22.0f),
+        Vec2(22.0f, -10.5f),
+        Vec2(-19.0f, -2.5f)
+    )
+
     // 12 Defensive Towers total (Outer + Inner on every lane per team!)
     val TOWER_SPAWNS = listOf(
         // ORDER Outer (higher HP) & Inner (even sturdier!)

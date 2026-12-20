@@ -29,10 +29,23 @@ class MobaSimulation(
     val minions = mutableListOf<MinionEntity>()
     val towers = mutableListOf<TowerEntity>()
     val nexuses = mutableListOf<NexusEntity>()
+    val monsters = mutableListOf<NeutralMonsterEntity>()
     val projectiles = mutableListOf<ProjectileEntity>()
     val effectZones = mutableListOf<EffectZoneEntity>()
     val beams = mutableListOf<BeamVisual>()
     val particles = mutableListOf<ParticleEntity>()
+
+    // Wild Rift Dragon Buff & Aim Preview & Target Lock
+    var orderHasDragonBuff: Boolean = false
+        private set
+    var darkHasDragonBuff: Boolean = false
+        private set
+    var lockedTargetId: String? = null
+        private set
+    @Volatile var aimPreview: AimPreviewState = AimPreviewState()
+        private set
+    private var orderKillStreak = 0
+    private var orderStreakTimer = 0f
 
     private data class WorldFloatingText(
         val id: Long,
@@ -122,11 +135,18 @@ class MobaSimulation(
         minions.clear()
         towers.clear()
         nexuses.clear()
+        monsters.clear()
         projectiles.clear()
         effectZones.clear()
         beams.clear()
         particles.clear()
         floatingTexts.clear()
+        orderHasDragonBuff = false
+        darkHasDragonBuff = false
+        lockedTargetId = null
+        aimPreview = AimPreviewState()
+        orderKillStreak = 0
+        orderStreakTimer = 0f
     }
 
     private fun setupHomeDemo() {
@@ -203,6 +223,33 @@ class MobaSimulation(
                     z = tw.pos.z,
                     maxHp = tw.maxHp,
                     attackDamage = tw.damage
+                )
+            )
+        }
+        // Spawn Epic River Dragon & 4 Forest Troll jungle camps
+        monsters.add(
+            NeutralMonsterEntity(
+                id = "boss_dragon",
+                kind = MonsterKind.RIVER_DRAGON,
+                homeX = ArenaLayout.DRAGON_PIT.x,
+                homeZ = ArenaLayout.DRAGON_PIT.z,
+                maxHp = 2100f,
+                attackDamage = 72f,
+                goldReward = 220,
+                xpReward = 220f
+            )
+        )
+        ArenaLayout.JUNGLE_CAMPS.forEachIndexed { idx, pos ->
+            monsters.add(
+                NeutralMonsterEntity(
+                    id = "camp_troll_$idx",
+                    kind = MonsterKind.FOREST_TROLL,
+                    homeX = pos.x,
+                    homeZ = pos.z,
+                    maxHp = 620f,
+                    attackDamage = 32f,
+                    goldReward = 85,
+                    xpReward = 95f
                 )
             )
         }
@@ -316,9 +363,21 @@ class MobaSimulation(
         }
         minions.removeAll { !it.isAlive }
 
-        // Update towers & nexuses
+        // Update kill streak timer
+        if (orderStreakTimer > 0f) {
+            orderStreakTimer -= dt
+            if (orderStreakTimer <= 0f) orderKillStreak = 0
+        }
+
+        // Update towers, nexuses & neutral jungle/Dragon camps
         for (tower in towers) stepTower(tower, dt)
         for (nexus in nexuses) stepNexus(nexus, dt)
+        for (monster in monsters) stepMonster(monster, dt)
+
+        // Keep lockedTargetId pointing to best enemy in player attack range for crisp Wild Rift reticle
+        playerHero?.let { p ->
+            lockedTargetId = if (p.isAlive) findBestEnemyTarget(p, p.def.attackRange + 1.2f)?.id else null
+        }
 
         // Update projectiles, zones, beams, particles, floating text
         stepProjectiles(dt)
@@ -416,6 +475,8 @@ class MobaSimulation(
         for (i in 0..2) {
             if (hero.skillCooldowns[i] > 0f) hero.skillCooldowns[i] = (hero.skillCooldowns[i] - dt).coerceAtLeast(0f)
         }
+        if (hero.flashCooldown > 0f) hero.flashCooldown = (hero.flashCooldown - dt).coerceAtLeast(0f)
+        if (hero.healCooldown > 0f) hero.healCooldown = (hero.healCooldown - dt).coerceAtLeast(0f)
         if (hero.attackTimer > 0f) hero.attackTimer -= dt
         if (hero.stunTimer > 0f) hero.stunTimer -= dt
         if (hero.slowTimer > 0f) hero.slowTimer -= dt
@@ -732,16 +793,127 @@ class MobaSimulation(
         }
     }
 
-    fun playerTriggerBasicAttack() {
+    fun playerTriggerBasicAttack(mode: AttackTargetMode = AttackTargetMode.AUTO) {
         synchronized(this) {
             val hero = playerHero ?: return
+            if (this.mode != AppScreen.PLAYING || isPaused || !hero.isAlive) return
+            tryBasicAttack(hero, mode)
+        }
+    }
+
+    fun playerCastFlash() {
+        synchronized(this) {
+            val hero = playerHero ?: return
+            if (mode != AppScreen.PLAYING || isPaused || !hero.isAlive || hero.flashCooldown > 0f) return
+            hero.flashCooldown = 18f
+            val mag = sqrt(joyX * joyX + joyY * joyY)
+            val dx: Float
+            val dz: Float
+            if (mag > 0.12f) {
+                val nx = joyX / mag
+                val ny = joyY / mag
+                dx = ny * camFwdX + nx * camRightX
+                dz = ny * camFwdZ + nx * camRightZ
+            } else {
+                dx = sin(hero.facingAngle)
+                dz = cos(hero.facingAngle)
+            }
+            spawnBurst(hero.x, 1.2f, hero.z, 0xFFFFE57F.toInt(), 16, 4.8f)
+            val res = ArenaLayout.resolveCollision(hero.x + dx * 7.8f, hero.z + dz * 7.8f, 0.75f)
+            hero.x = res.x
+            hero.z = res.z
+            hero.facingAngle = atan2(dx, dz)
+            hero.recallTimer = 0f
+            spawnBurst(hero.x, 1.2f, hero.z, 0xFFFFF59D.toInt(), 20, 5.2f)
+            audio.playCast(1.5f)
+            onHaptic?.invoke(1)
+            addFloatingText(hero.x, 2.7f, hero.z, "Aparatar!", 0xFFFFE57F.toInt(), 1.05f)
+        }
+    }
+
+    fun playerCastHealSpell() {
+        synchronized(this) {
+            val hero = playerHero ?: return
+            if (mode != AppScreen.PLAYING || isPaused || !hero.isAlive || hero.healCooldown > 0f) return
+            hero.healCooldown = 24f
+            val healAmt = hero.maxHp * 0.28f + 90f
+            for (ally in heroes) {
+                if (ally.team == hero.team && ally.isAlive && dist(hero.x, hero.z, ally.x, ally.z) <= 8.5f) {
+                    ally.hp = (ally.hp + healAmt).coerceAtMost(ally.maxHp)
+                    ally.speedBuffFactor = 1.32f
+                    ally.speedBuffTimer = 2.6f
+                    spawnBurst(ally.x, 1.2f, ally.z, 0xFF47F59E.toInt(), 16, 4.2f)
+                    addFloatingText(ally.x, 2.6f, ally.z, "+${healAmt.toInt()}", 0xFF47F59E.toInt(), 1.15f)
+                }
+            }
+            effectZones.add(
+                EffectZoneEntity(hero.x, hero.z, 4.2f, 0.75f, 0.75f, 0xFF47F59E.toInt(), hero.team, hero.id, isRingOnly = true)
+            )
+            audio.playHeal()
+            onHaptic?.invoke(1)
+        }
+    }
+
+    fun updateSkillAim(slot: SkillSlot, screenDragX: Float, screenDragY: Float, cancelling: Boolean) {
+        synchronized(this) {
+            val hero = playerHero ?: return
+            val sk = hero.def.skills.getOrNull(slot.ordinal) ?: return
+            if (mode != AppScreen.PLAYING || !hero.isAlive || hero.skillCooldowns[slot.ordinal] > 0f || hero.mana < sk.manaCost) {
+                aimPreview = AimPreviewState()
+                return
+            }
+            val mag = sqrt(screenDragX * screenDragX + screenDragY * screenDragY)
+            val dx: Float
+            val dz: Float
+            if (mag > 0.12f) {
+                val nx = screenDragX / max(mag, 1f)
+                val ny = screenDragY / max(mag, 1f)
+                dx = ny * camFwdX + nx * camRightX
+                dz = ny * camFwdZ + nx * camRightZ
+            } else {
+                val target = findBestEnemyTarget(hero, sk.range + 1.5f)
+                if (target != null) {
+                    val d = dist(hero.x, hero.z, target.x, target.z).coerceAtLeast(0.1f)
+                    dx = (target.x - hero.x) / d
+                    dz = (target.z - hero.z) / d
+                } else {
+                    dx = sin(hero.facingAngle)
+                    dz = cos(hero.facingAngle)
+                }
+            }
+            aimPreview = AimPreviewState(
+                active = true,
+                slot = slot,
+                dirX = dx,
+                dirZ = dz,
+                range = if (sk.range > 0f) sk.range else sk.radius,
+                radius = sk.radius,
+                distFraction = if (mag > 0.12f) mag.coerceIn(0.25f, 1f) else 0.72f,
+                effectType = sk.effectType,
+                colorRgb = sk.colorRgb,
+                cancelling = cancelling
+            )
+        }
+    }
+
+    fun releaseSkillAim(slot: SkillSlot) {
+        synchronized(this) {
+            val preview = aimPreview
+            aimPreview = AimPreviewState()
+            val hero = playerHero ?: return
             if (mode != AppScreen.PLAYING || isPaused || !hero.isAlive) return
-            tryBasicAttack(hero)
+            if (preview.active && preview.cancelling) return
+            if (preview.active && preview.slot == slot) {
+                castSkill(hero, slot, preview.dirX, preview.dirZ, preview.distFraction)
+            } else {
+                castSkill(hero, slot)
+            }
         }
     }
 
     fun playerCastSkill(slot: SkillSlot) {
         synchronized(this) {
+            aimPreview = AimPreviewState()
             val hero = playerHero ?: return
             if (mode != AppScreen.PLAYING || isPaused || !hero.isAlive) return
             castSkill(hero, slot)
@@ -795,9 +967,9 @@ class MobaSimulation(
         return true
     }
 
-    private fun tryBasicAttack(hero: HeroEntity) {
+    private fun tryBasicAttack(hero: HeroEntity, targetMode: AttackTargetMode = AttackTargetMode.AUTO) {
         if (hero.attackTimer > 0f || hero.stunTimer > 0f) return
-        val target = findBestEnemyTarget(hero, hero.def.attackRange)
+        val target = findBestEnemyTarget(hero, hero.def.attackRange, targetMode)
         hero.attackTimer = hero.def.attackCooldown
         hero.castAnim = 1.0f
         hero.recallTimer = 0f
@@ -809,12 +981,14 @@ class MobaSimulation(
             dirX = (target.x - hero.x) / d
             dirZ = (target.z - hero.z) / d
             hero.facingAngle = atan2(dirX, dirZ)
+            if (hero.isPlayer) lockedTargetId = target.id
         } else {
             dirX = sin(hero.facingAngle)
             dirZ = cos(hero.facingAngle)
         }
 
-        val dmg = hero.def.attackDamage * hero.damageMultiplier
+        val buffMult = if ((hero.team == Team.ORDER && orderHasDragonBuff) || (hero.team == Team.DARK && darkHasDragonBuff)) 1.20f else 1.0f
+        val dmg = hero.def.attackDamage * hero.damageMultiplier * buffMult
         projectiles.add(
             ProjectileEntity(
                 id = "p_${nextEntityId++}",
@@ -826,7 +1000,7 @@ class MobaSimulation(
                 targetId = target?.id,
                 dirX = dirX,
                 dirZ = dirZ,
-                speed = 23f,
+                speed = 24f,
                 damage = dmg,
                 radius = 0.65f,
                 colorRgb = hero.def.wandGlowColor,
@@ -837,7 +1011,13 @@ class MobaSimulation(
         if (hero.isPlayer) audio.playCast(1.1f + Random.nextFloat() * 0.15f)
     }
 
-    private fun castSkill(hero: HeroEntity, slot: SkillSlot) {
+    private fun castSkill(
+        hero: HeroEntity,
+        slot: SkillSlot,
+        overrideDirX: Float? = null,
+        overrideDirZ: Float? = null,
+        distFraction: Float = 1f
+    ) {
         val idx = slot.ordinal
         val sk = hero.def.skills.getOrNull(idx) ?: return
         if (hero.skillCooldowns[idx] > 0f || hero.mana < sk.manaCost || hero.stunTimer > 0f) return
@@ -847,12 +1027,19 @@ class MobaSimulation(
         hero.castAnim = 1.0f
         hero.recallTimer = 0f
 
-        val aimTarget = if (sk.range > 0f) findBestEnemyTarget(hero, sk.range + 1.5f) else null
+        val aimTarget = if (overrideDirX == null && sk.range > 0f) findBestEnemyTarget(hero, sk.range + 1.5f) else null
         val dirX: Float
         val dirZ: Float
         val targetX: Float
         val targetZ: Float
-        if (aimTarget != null) {
+        if (overrideDirX != null && overrideDirZ != null) {
+            dirX = overrideDirX
+            dirZ = overrideDirZ
+            val d = (sk.range * distFraction).coerceIn(1.5f, sk.range.coerceAtLeast(1.5f))
+            targetX = hero.x + dirX * d
+            targetZ = hero.z + dirZ * d
+            hero.facingAngle = atan2(dirX, dirZ)
+        } else if (aimTarget != null) {
             val d = dist(hero.x, hero.z, aimTarget.x, aimTarget.z).coerceAtLeast(0.1f)
             dirX = (aimTarget.x - hero.x) / d
             dirZ = (aimTarget.z - hero.z) / d
@@ -1009,6 +1196,13 @@ class MobaSimulation(
                 if (stun > 0f) m.stunTimer = max(m.stunTimer, stun)
             }
         }
+        for (mon in monsters) {
+            if (!mon.isAlive) continue
+            val t = (((mon.x - x1) * lx + (mon.z - z1) * lz) / lenSq).coerceIn(0f, 1f)
+            if (dist(mon.x, mon.z, x1 + t * lx, z1 + t * lz) <= halfWidth + 1.1f) {
+                applyDamageToMonster(mon, damage, source.id, source.team)
+            }
+        }
     }
 
     private fun damageInCircle(
@@ -1028,6 +1222,12 @@ class MobaSimulation(
             if (m.team == source.team || !m.isAlive) continue
             if (dist(m.x, m.z, cx, cz) <= radius + 0.5f) {
                 applyDamageToMinion(m, damage, source.id, source.team)
+            }
+        }
+        for (mon in monsters) {
+            if (!mon.isAlive) continue
+            if (dist(mon.x, mon.z, cx, cz) <= radius + 1.2f) {
+                applyDamageToMonster(mon, damage, source.id, source.team)
             }
         }
         for (tw in towers) {
@@ -1089,6 +1289,13 @@ class MobaSimulation(
                 if (hitMinion != null) {
                     applyDamageToMinion(hitMinion, p.damage, p.sourceId, p.team)
                     spawnBurst(p.x, p.y, p.z, p.colorRgb, 8, 3.2f)
+                    p.alive = false
+                    continue
+                }
+                val hitMonster = monsters.firstOrNull { it.isAlive && dist(p.x, p.z, it.x, it.z) <= p.radius + 1.2f }
+                if (hitMonster != null) {
+                    applyDamageToMonster(hitMonster, p.damage, p.sourceId, p.team)
+                    spawnBurst(p.x, p.y, p.z, p.colorRgb, 10, 3.8f)
                     p.alive = false
                     continue
                 }
@@ -1178,8 +1385,101 @@ class MobaSimulation(
             applyDamageToTower(it, damage, sourceId, sourceTeam)
             return
         }
+        monsters.firstOrNull { it.id == targetId && it.isAlive }?.let {
+            applyDamageToMonster(it, damage, sourceId, sourceTeam)
+            return
+        }
         nexuses.firstOrNull { it.id == targetId && it.isAlive }?.let {
             applyDamageToNexus(it, damage, sourceId, sourceTeam)
+        }
+    }
+
+    private fun stepMonster(mon: NeutralMonsterEntity, dt: Float) {
+        mon.animPhase += dt * (if (mon.kind == MonsterKind.RIVER_DRAGON) 5.5f else 3.2f)
+        if (!mon.isAlive) {
+            mon.respawnTimer -= dt
+            if (mon.respawnTimer <= 0f) {
+                mon.isAlive = true
+                mon.hp = mon.maxHp
+                mon.x = mon.homeX
+                mon.z = mon.homeZ
+            }
+            return
+        }
+        if (mon.hitFlash > 0f) mon.hitFlash = (mon.hitFlash - dt * 4f).coerceAtLeast(0f)
+        if (mon.attackTimer > 0f) mon.attackTimer -= dt
+
+        // Attack nearest hero inside pit aggro radius
+        val aggro = if (mon.kind == MonsterKind.RIVER_DRAGON) 10.5f else 7.2f
+        val target = heroes.filter { it.isAlive && dist(it.x, it.z, mon.homeX, mon.homeZ) <= aggro }
+            .minByOrNull { dist(it.x, it.z, mon.x, mon.z) }
+        if (target != null && mon.hp < mon.maxHp) {
+            val d = dist(mon.x, mon.z, target.x, target.z).coerceAtLeast(0.1f)
+            mon.facingAngle = atan2(target.x - mon.x, target.z - mon.z)
+            if (d <= (if (mon.kind == MonsterKind.RIVER_DRAGON) 6.5f else 2.8f)) {
+                if (mon.attackTimer <= 0f) {
+                    mon.attackTimer = if (mon.kind == MonsterKind.RIVER_DRAGON) 1.35f else 1.25f
+                    applyDamageToHero(target, mon.attackDamage, mon.id, if (target.team == Team.ORDER) Team.DARK else Team.ORDER)
+                    spawnBurst(target.x, 1.3f, target.z, if (mon.kind == MonsterKind.RIVER_DRAGON) 0xFFFF9100.toInt() else 0xFF7BE085.toInt(), 8, 3.4f)
+                }
+            } else {
+                val spd = 4.0f
+                mon.x += ((target.x - mon.x) / d) * spd * dt
+                mon.z += ((target.z - mon.z) / d) * spd * dt
+            }
+        } else {
+            // Return smoothly home & regen slowly
+            val dh = dist(mon.x, mon.z, mon.homeX, mon.homeZ)
+            if (dh > 0.35f) {
+                mon.x += ((mon.homeX - mon.x) / dh) * 4.5f * dt
+                mon.z += ((mon.homeZ - mon.z) / dh) * 4.5f * dt
+            } else {
+                mon.hp = (mon.hp + mon.maxHp * 0.06f * dt).coerceAtMost(mon.maxHp)
+            }
+        }
+    }
+
+    private fun applyDamageToMonster(mon: NeutralMonsterEntity, amount: Float, sourceId: String?, sourceTeam: Team) {
+        if (!mon.isAlive) return
+        mon.hp -= amount
+        mon.hitFlash = 1f
+        val attacker = heroes.firstOrNull { it.id == sourceId }
+        if (attacker != null) {
+            attacker.damageDealt += amount
+            if (attacker.isPlayer) {
+                addFloatingText(mon.x, 2.8f, mon.z, "-${amount.toInt()}", 0xFFFFE57F.toInt(), 1.0f)
+            }
+        }
+        if (mon.hp <= 0f) {
+            mon.hp = 0f
+            mon.isAlive = false
+            mon.respawnTimer = if (mon.kind == MonsterKind.RIVER_DRAGON) 75f else 38f
+            spawnBurst(mon.x, 1.8f, mon.z, if (mon.kind == MonsterKind.RIVER_DRAGON) 0xFFFFB74D.toInt() else 0xFF66F29B.toInt(), 30, 7.2f)
+            if (attacker != null) {
+                attacker.gold += mon.goldReward
+                attacker.cs++
+                grantXp(attacker, mon.xpReward)
+                attacker.hp = (attacker.hp + attacker.maxHp * 0.22f).coerceAtMost(attacker.maxHp)
+                attacker.mana = (attacker.mana + attacker.maxMana * 0.35f).coerceAtMost(attacker.maxMana)
+                if (attacker.isPlayer) {
+                    addFloatingText(attacker.x, 2.9f, attacker.z, "+${mon.goldReward}g!", 0xFFFFDA5E.toInt(), 1.25f)
+                }
+            }
+            if (mon.kind == MonsterKind.RIVER_DRAGON) {
+                if (sourceTeam == Team.ORDER) orderHasDragonBuff = true else darkHasDragonBuff = true
+                for (h in heroes) {
+                    if (h.team == sourceTeam) h.gold += 110
+                }
+                audio.playKill()
+                screenShake = max(screenShake, 0.75f)
+                showBanner(
+                    if (sourceTeam == Team.ORDER) "DRAGÃO ABATIDO! (+20% DANO)" else "INIMIGOS ABATERAM O DRAGÃO!",
+                    sourceTeam == Team.DARK,
+                    3.6f
+                )
+            } else if (attacker?.isPlayer == true) {
+                audio.playUpgrade()
+            }
         }
     }
 
@@ -1230,9 +1530,18 @@ class MobaSimulation(
             if (!firstBloodDone) {
                 firstBloodDone = true
                 showBanner("PRIMEIRO SANGUE!", sourceTeam == Team.DARK, 3.0f)
+            } else if (sourceTeam == Team.ORDER) {
+                orderKillStreak++
+                orderStreakTimer = 10f
+                val msg = when {
+                    orderKillStreak >= 3 -> "ABATE TRIPLO!"
+                    orderKillStreak == 2 -> "ABATE DUPLO!"
+                    else -> "BRUXO INIMIGO ELIMINADO!"
+                }
+                showBanner(msg, false, 2.8f)
             } else {
-                val msg = if (victim.isPlayer) "VOCÊ FOI DERROTADO" else if (sourceTeam == Team.ORDER) "BRUXO INIMIGO ELIMINADO!" else "ALIADO ABATIDO"
-                showBanner(msg, sourceTeam == Team.DARK, 2.4f)
+                val msg = if (victim.isPlayer) "VOCÊ FOI DERROTADO" else "ALIADO ABATIDO"
+                showBanner(msg, true, 2.4f)
             }
         }
     }
@@ -1247,13 +1556,19 @@ class MobaSimulation(
             m.isAlive = false
             spawnBurst(m.x, 0.7f, m.z, 0xFFFFE599.toInt(), 8, 3f)
             if (attacker != null) {
-                attacker.gold += 28
-                grantXp(attacker, 42f)
-                if (attacker.isPlayer) addFloatingText(m.x, 1.5f, m.z, "+28", 0xFFFFDF6B.toInt(), 0.9f)
+                // Bonus last-hit gold like Wild Rift!
+                val gold = if (attacker.isPlayer) 42 else 28
+                attacker.gold += gold
+                attacker.cs++
+                grantXp(attacker, 46f)
+                if (attacker.isPlayer) {
+                    addFloatingText(m.x, 1.7f, m.z, "+${gold}g", 0xFFFFDF6B.toInt(), 1.0f)
+                    audio.playUpgrade()
+                }
             }
             // Share minor XP with nearby allied heroes
             for (h in heroes) {
-                if (h.team == sourceTeam && h.isAlive && h.id != sourceId && dist(h.x, h.z, m.x, m.z) < 9f) {
+                if (h.team == sourceTeam && h.isAlive && h.id != sourceId && dist(h.x, h.z, m.x, m.z) < 9.5f) {
                     grantXp(h, 24f)
                 }
             }
@@ -1325,7 +1640,44 @@ class MobaSimulation(
 
     private data class TargetRef(val id: String, val x: Float, val z: Float, val priority: Int)
 
-    private fun findBestEnemyTarget(hero: HeroEntity, range: Float): TargetRef? {
+    private fun findBestEnemyTarget(
+        hero: HeroEntity,
+        range: Float,
+        mode: AttackTargetMode = AttackTargetMode.AUTO
+    ): TargetRef? {
+        if (mode == AttackTargetMode.MINION) {
+            var bestMin: TargetRef? = null
+            var bestHp = Float.MAX_VALUE
+            for (m in minions) {
+                if (m.team == hero.team || !m.isAlive) continue
+                if (dist(hero.x, hero.z, m.x, m.z) <= range && m.hp < bestHp) {
+                    bestHp = m.hp; bestMin = TargetRef(m.id, m.x, m.z, 1)
+                }
+            }
+            for (mon in monsters) {
+                if (!mon.isAlive) continue
+                if (dist(hero.x, hero.z, mon.x, mon.z) <= range + 1.0f && mon.hp < bestHp) {
+                    bestHp = mon.hp; bestMin = TargetRef(mon.id, mon.x, mon.z, 1)
+                }
+            }
+            if (bestMin != null) return bestMin
+        }
+        if (mode == AttackTargetMode.TOWER) {
+            var bestStruct: TargetRef? = null
+            var bestD = Float.MAX_VALUE
+            for (tw in towers) {
+                if (tw.team == hero.team || !tw.isAlive) continue
+                val d = dist(hero.x, hero.z, tw.x, tw.z)
+                if (d <= range + 1.2f && d < bestD) { bestD = d; bestStruct = TargetRef(tw.id, tw.x, tw.z, 1) }
+            }
+            for (nx in nexuses) {
+                if (nx.team == hero.team || !nx.isAlive) continue
+                val d = dist(hero.x, hero.z, nx.x, nx.z)
+                if (d <= range + 2.0f && d < bestD) { bestD = d; bestStruct = TargetRef(nx.id, nx.x, nx.z, 1) }
+            }
+            if (bestStruct != null) return bestStruct
+        }
+
         var best: TargetRef? = null
         var bestScore = Float.MAX_VALUE
         for (h in heroes) {
@@ -1342,15 +1694,20 @@ class MobaSimulation(
             val d = dist(hero.x, hero.z, m.x, m.z)
             if (d <= range && d < bestScore) { bestScore = d; best = TargetRef(m.id, m.x, m.z, 2) }
         }
+        for (mon in monsters) {
+            if (!mon.isAlive) continue
+            val d = dist(hero.x, hero.z, mon.x, mon.z)
+            if (d <= range + 0.8f && d < bestScore) { bestScore = d; best = TargetRef(mon.id, mon.x, mon.z, 2) }
+        }
         for (tw in towers) {
             if (tw.team == hero.team || !tw.isAlive) continue
             val d = dist(hero.x, hero.z, tw.x, tw.z)
-            if (d <= range + 1.0f && d < bestScore) { bestScore = d; best = TargetRef(tw.id, tw.x, tw.z, 3) }
+            if (d <= range + 1.2f && d < bestScore) { bestScore = d; best = TargetRef(tw.id, tw.x, tw.z, 3) }
         }
         for (nx in nexuses) {
             if (nx.team == hero.team || !nx.isAlive) continue
             val d = dist(hero.x, hero.z, nx.x, nx.z)
-            if (d <= range + 1.8f && d < bestScore) { bestScore = d; best = TargetRef(nx.id, nx.x, nx.z, 3) }
+            if (d <= range + 2.0f && d < bestScore) { bestScore = d; best = TargetRef(nx.id, nx.x, nx.z, 3) }
         }
         return best
     }
@@ -1408,6 +1765,7 @@ class MobaSimulation(
     private fun findEntityPos(id: String): Vec2? {
         heroes.firstOrNull { it.id == id && it.isAlive }?.let { return Vec2(it.x, it.z) }
         minions.firstOrNull { it.id == id && it.isAlive }?.let { return Vec2(it.x, it.z) }
+        monsters.firstOrNull { it.id == id && it.isAlive }?.let { return Vec2(it.x, it.z) }
         towers.firstOrNull { it.id == id && it.isAlive }?.let { return Vec2(it.x, it.z) }
         nexuses.firstOrNull { it.id == id && it.isAlive }?.let { return Vec2(it.x, it.z) }
         return null
@@ -1538,6 +1896,23 @@ class MobaSimulation(
                         )
                     }
                 }
+                for (mon in monsters) {
+                    if (!mon.isAlive) continue
+                    val mm = toMinimap(mon.x, mon.z)
+                    dots.add(MinimapDot(mm.x, mm.z, Team.DARK, if (mon.kind == MonsterKind.RIVER_DRAGON) 5 else 6))
+                    projectToScreen(mon.x, if (mon.kind == MonsterKind.RIVER_DRAGON) 4.4f else 2.8f, mon.z)?.let { (sx, sy) ->
+                        bars.add(
+                            ProjectedBar(
+                                id = mon.id, screenX = sx, screenY = sy,
+                                hpFraction = (mon.hp / mon.maxHp).coerceIn(0f, 1f),
+                                shieldFraction = 0f, team = Team.DARK,
+                                isHero = mon.kind == MonsterKind.RIVER_DRAGON, isPlayer = false,
+                                isStructure = mon.kind == MonsterKind.RIVER_DRAGON,
+                                label = if (mon.kind == MonsterKind.RIVER_DRAGON) "Dragão" else "Trasgo", level = 0
+                            )
+                        )
+                    }
+                }
                 for (ft in floatingTexts) {
                     projectToScreen(ft.x, ft.y, ft.z)?.let { (sx, sy) ->
                         texts.add(
@@ -1587,6 +1962,7 @@ class MobaSimulation(
 
             val pMm = if (p != null) toMinimap(p.x, p.z) else Vec2(0.5f, 0.5f)
             val warning = p != null && p.isAlive && towers.any { it.team == Team.DARK && it.isAlive && it.targetId == p.id }
+            val dragon = monsters.firstOrNull { it.kind == MonsterKind.RIVER_DRAGON }
 
             return HudSnapshot(
                 matchTimeSec = matchTimeSec,
@@ -1602,9 +1978,17 @@ class MobaSimulation(
                 playerGold = p?.gold ?: 0,
                 playerKills = p?.kills ?: 0,
                 playerDeaths = p?.deaths ?: 0,
+                playerCs = p?.cs ?: 0,
                 playerAlive = p?.isAlive ?: true,
                 playerRespawnSec = p?.respawnTimer ?: 0f,
                 playerRecalling = (p?.recallTimer ?: 0f) > 0f,
+                flashCooldownLeft = p?.flashCooldown ?: 0f,
+                healCooldownLeft = p?.healCooldown ?: 0f,
+                orderHasDragonBuff = orderHasDragonBuff,
+                darkHasDragonBuff = darkHasDragonBuff,
+                dragonRespawnSec = if (dragon != null && !dragon.isAlive) dragon.respawnTimer else 0f,
+                aimCancelling = aimPreview.active && aimPreview.cancelling,
+                activeAimSlot = if (aimPreview.active) aimPreview.slot else null,
                 skills = pSkills,
                 upgrades = pUpgrades,
                 bars = bars,

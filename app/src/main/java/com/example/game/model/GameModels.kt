@@ -137,11 +137,14 @@ class HeroEntity(
     var kills: Int = 0
     var deaths: Int = 0
     var assists: Int = 0
+    var cs: Int = 0
     var towersDestroyed: Int = 0
     var damageDealt: Float = 0f
     var lastAttackerId: String? = null
     var lastAttackedTimer: Float = 0f
     var recallTimer: Float = 0f
+    var flashCooldown: Float = 0f
+    var healCooldown: Float = 0f
     var wandLevel: Int = 0
     var cloakLevel: Int = 0
     var bootsLevel: Int = 0
@@ -344,6 +347,51 @@ data class HeroScoreRow(
     val isMvp: Boolean
 )
 
+enum class AttackTargetMode {
+    AUTO,
+    MINION,
+    TOWER
+}
+
+enum class MonsterKind {
+    FOREST_TROLL,
+    RIVER_DRAGON
+}
+
+class NeutralMonsterEntity(
+    val id: String,
+    val kind: MonsterKind,
+    val homeX: Float,
+    val homeZ: Float,
+    val maxHp: Float,
+    val attackDamage: Float,
+    val goldReward: Int,
+    val xpReward: Float
+) {
+    var x: Float = homeX
+    var z: Float = homeZ
+    var hp: Float = maxHp
+    var facingAngle: Float = 0f
+    var attackTimer: Float = 0f
+    var hitFlash: Float = 0f
+    var animPhase: Float = 0f
+    var isAlive: Boolean = true
+    var respawnTimer: Float = 0f
+}
+
+data class AimPreviewState(
+    val active: Boolean = false,
+    val slot: SkillSlot = SkillSlot.Q,
+    val dirX: Float = 0f,
+    val dirZ: Float = 1f,
+    val range: Float = 10f,
+    val radius: Float = 2f,
+    val distFraction: Float = 1f,
+    val effectType: SkillEffectType = SkillEffectType.PROJECTILE,
+    val colorRgb: Int = 0xFFFFD166.toInt(),
+    val cancelling: Boolean = false
+)
+
 data class HudSnapshot(
     val matchTimeSec: Float = 0f,
     val orderKills: Int = 0,
@@ -358,9 +406,17 @@ data class HudSnapshot(
     val playerGold: Int = 0,
     val playerKills: Int = 0,
     val playerDeaths: Int = 0,
+    val playerCs: Int = 0,
     val playerAlive: Boolean = true,
     val playerRespawnSec: Float = 0f,
     val playerRecalling: Boolean = false,
+    val flashCooldownLeft: Float = 0f,
+    val healCooldownLeft: Float = 0f,
+    val orderHasDragonBuff: Boolean = false,
+    val darkHasDragonBuff: Boolean = false,
+    val dragonRespawnSec: Float = 0f,
+    val aimCancelling: Boolean = false,
+    val activeAimSlot: SkillSlot? = null,
     val skills: List<SkillHudState> = emptyList(),
     val upgrades: List<UpgradeHudState> = emptyList(),
     val bars: List<ProjectedBar> = emptyList(),

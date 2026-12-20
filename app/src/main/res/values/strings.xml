@@ -16,6 +16,11 @@
     <string name="desc_mute_audio">Alternar som</string>
     <string name="desc_pause_game">Pausar partida</string>
     <string name="desc_basic_attack">Ataque básico</string>
+    <string name="desc_target_minion">Atacar tropa</string>
+    <string name="desc_target_tower">Atacar torre</string>
+    <string name="desc_spell_flash">Aparatar</string>
+    <string name="desc_spell_heal">Curar</string>
+    <string name="desc_cancel_skill">Cancelar feitiço</string>
     <string name="desc_recall_base">Retornar à base e curar</string>
     <string name="desc_back">Voltar</string>
     <string name="desc_arena_art">Pátio gótico do castelo ao entardecer</string>

@@ -26,13 +26,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -53,7 +56,11 @@ fun BattleHudOverlay(
     isMuted: Boolean,
     onJoystickChange: (Float, Float) -> Unit,
     onAttackHoldChange: (Boolean) -> Unit,
-    onCastSkill: (SkillSlot) -> Unit,
+    onAttackWithMode: (AttackTargetMode) -> Unit,
+    onSkillAimChange: (SkillSlot, Float, Float, Boolean) -> Unit,
+    onSkillAimRelease: (SkillSlot) -> Unit,
+    onCastFlash: () -> Unit,
+    onCastHeal: () -> Unit,
     onRecall: () -> Unit,
     onBuyUpgrade: (String) -> Unit,
     onTogglePause: () -> Unit,
@@ -81,7 +88,7 @@ fun BattleHudOverlay(
         // 2. World-Projected Floating Damage & Gold Numbers
         WorldFloatingTexts(hud.floatingTexts)
 
-        // 3. Top Scoreboard + Timer + Gold + Utility icons
+        // 3. Top Scoreboard + Timer + CS + Dragon Buff + Gold + Utility icons
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -96,44 +103,83 @@ fun BattleHudOverlay(
                 modifier = Modifier.size(108.dp)
             )
 
-            // Center: Scoreboard Pill
-            Surface(
-                shape = RoundedCornerShape(22.dp),
-                color = MidnightObsidian.copy(alpha = 0.80f),
-                border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.35f))
+            // Center: Scoreboard Pill + Dragon Status
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = MidnightObsidian.copy(alpha = 0.80f),
+                    border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.35f))
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(RelicGold))
-                        Text(
-                            text = "${hud.orderKills}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = RelicGoldBright
-                        )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(RelicGold))
+                            Text(
+                                text = "${hud.orderKills}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = RelicGoldBright
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = formatMatchTime(hud.matchTimeSec),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ParchmentWhite
+                            )
+                            Text(
+                                text = "K/D ${hud.playerKills}/${hud.playerDeaths} • CS ${hud.playerCs}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MistGrey
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "${hud.darkKills}",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = SlytherinGlow
+                            )
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(SlytherinEmerald))
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = formatMatchTime(hud.matchTimeSec),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = ParchmentWhite
-                        )
-                        Text(
-                            text = "K/D ${hud.playerKills}/${hud.playerDeaths}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MistGrey
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "${hud.darkKills}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = SlytherinGlow
-                        )
-                        Box(Modifier.size(8.dp).clip(CircleShape).background(SlytherinEmerald))
+                }
+
+                // Dragon Soul Buff / Respawn Chip
+                val showDragonPill = hud.orderHasDragonBuff || hud.darkHasDragonBuff || hud.dragonRespawnSec > 0f
+                if (showDragonPill) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (hud.orderHasDragonBuff) {
+                            DragonStatusChip(
+                                label = "DRAGÃO +20%",
+                                accent = RelicGoldBright,
+                                container = MidnightObsidian.copy(alpha = 0.84f)
+                            )
+                        }
+                        if (hud.darkHasDragonBuff) {
+                            DragonStatusChip(
+                                label = "TREVAS +20%",
+                                accent = SlytherinGlow,
+                                container = MidnightObsidian.copy(alpha = 0.84f)
+                            )
+                        }
+                        if (hud.dragonRespawnSec > 0f) {
+                            DragonStatusChip(
+                                label = "Dragão ${ceil(hud.dragonRespawnSec).toInt()}s",
+                                accent = GryffindorGlow,
+                                container = MidnightObsidian.copy(alpha = 0.78f)
+                            )
+                        }
                     }
                 }
             }
@@ -205,7 +251,7 @@ fun BattleHudOverlay(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(top = 56.dp)
+                .padding(top = 68.dp)
         ) {
             val isEnemy = hud.bannerIsEnemy
             Surface(
@@ -222,33 +268,79 @@ fun BattleHudOverlay(
             }
         }
 
-        // 5. Bottom Control Deck: Joystick (Left), Player Bar + Upgrades (Center), Skills (Right)
-        Box(
+        // 4b. Wild Rift Aim-Cancel Pill while dragging a skill orb
+        AnimatedVisibility(
+            visible = hud.activeAimSlot != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.navigationBars)
+                .padding(end = 176.dp, bottom = 212.dp)
+        ) {
+            val cancelling = hud.aimCancelling
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = (if (cancelling) DangerRed else MidnightObsidian).copy(alpha = if (cancelling) 0.92f else 0.80f),
+                border = BorderStroke(
+                    width = if (cancelling) 2.dp else 1.2.dp,
+                    color = if (cancelling) ParchmentWhite else DangerRed.copy(alpha = 0.8f)
+                ),
+                modifier = Modifier
+                    .scale(if (cancelling) 1.08f else 1f)
+                    .testTag("skill_cancel_indicator")
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.desc_cancel_skill),
+                        tint = if (cancelling) ParchmentWhite else DangerRed,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "CANCELAR",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (cancelling) ParchmentWhite else DangerRed
+                    )
+                }
+            }
+        }
+
+        // 5. Bottom Control Deck: Adaptive Row so Joystick, Vitals, and Wild Rift Deck never overlap
+        Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
             // Left: Virtual Joystick
             VirtualJoystick(
                 onVectorChange = onJoystickChange,
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 2.dp, start = 4.dp)
+                    .padding(bottom = 4.dp, start = 4.dp)
                     .testTag("virtual_joystick")
             )
 
-            // Center: Compact Vitals + Quick Upgrade Chips
+            // Center: Compact Vitals + Quick Upgrade Chips (fluidly sized between controls)
             Column(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .widthIn(max = 310.dp),
+                    .weight(1f)
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 // Quick Upgrade Chips
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     hud.upgrades.forEach { up ->
                         val isMax = up.currentLevel >= up.def.maxLevel
                         Surface(
@@ -266,20 +358,19 @@ fun BattleHudOverlay(
                                 .clickable(enabled = up.canAfford) { onBuyUpgrade(up.def.id) }
                                 .testTag("upgrade_${up.def.id}")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            Column(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
-                                    text = "${up.def.label} ${up.currentLevel}",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "${up.def.label.take(6)} ${up.currentLevel}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = if (up.canAfford) RelicGoldBright else MistGrey,
                                     maxLines = 1
                                 )
                                 Text(
                                     text = if (isMax) "MAX" else "${up.cost}g",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = if (isMax) HealGreen else if (up.canAfford) RelicGold else MistGrey.copy(alpha = 0.7f),
                                     maxLines = 1
                                 )
@@ -292,16 +383,17 @@ fun BattleHudOverlay(
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MidnightObsidian.copy(alpha = 0.80f),
-                    border = BorderStroke(1.dp, ShadowBorder.copy(alpha = 0.65f))
+                    border = BorderStroke(1.dp, ShadowBorder.copy(alpha = 0.65f)),
+                    modifier = Modifier.widthIn(max = 260.dp)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(30.dp)
+                                .size(28.dp)
                                 .clip(CircleShape)
                                 .background(StoneSurfaceHigh)
                                 .border(1.5.dp, RelicGold, CircleShape),
@@ -309,12 +401,14 @@ fun BattleHudOverlay(
                         ) {
                             Text(
                                 text = "${hud.playerLevel}",
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = RelicGoldBright
                             )
                         }
                         Column(
-                            modifier = Modifier.width(156.dp),
+                            modifier = Modifier
+                                .weight(1f, fill = false)
+                                .widthIn(min = 96.dp, max = 148.dp),
                             verticalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
                             // HP Bar
@@ -369,68 +463,122 @@ fun BattleHudOverlay(
                 }
             }
 
-            // Right: Basic Attack + Q / W / E Arc + Recall
+            // Right: Wild Rift Action Deck (Recall, Heal, Flash, Target Triad, Q/W/E Aim-on-Drag)
             Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .size(width = 216.dp, height = 170.dp)
+                modifier = Modifier.size(width = 258.dp, height = 192.dp)
             ) {
-                // Recall mini button
-                IconButton(
+                // Recall mini button (Bottom-left corner of right deck)
+                SummonerSpellButton(
+                    icon = Icons.Rounded.Home,
+                    contentDesc = stringResource(R.string.desc_recall_base),
+                    accentColor = RavenclawSapphire,
+                    cooldownLeft = 0f,
+                    cooldownTotal = 1f,
+                    activeHighlight = hud.playerRecalling,
                     onClick = onRecall,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .offset(x = 6.dp, y = (-4).dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hud.playerRecalling) RavenclawSapphire.copy(alpha = 0.78f)
-                            else CastleSlate.copy(alpha = 0.85f)
-                        )
-                        .border(1.5.dp, RavenclawSapphire.copy(alpha = 0.8f), CircleShape)
+                        .offset(x = 0.dp, y = (-2).dp)
                         .testTag("recall_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Home,
-                        contentDescription = stringResource(R.string.desc_recall_base),
-                        tint = PatronusSilver,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
+                )
 
-                // Q Skill (Left of arc)
+                // Summoner Spell: Curar (Heal)
+                SummonerSpellButton(
+                    icon = Icons.Rounded.Healing,
+                    contentDesc = stringResource(R.string.desc_spell_heal),
+                    accentColor = HealGreen,
+                    cooldownLeft = hud.healCooldownLeft,
+                    cooldownTotal = 24f,
+                    activeHighlight = false,
+                    onClick = onCastHeal,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = 52.dp, y = (-2).dp)
+                        .testTag("spell_heal_button")
+                )
+
+                // Summoner Spell: Aparatar (Flash)
+                SummonerSpellButton(
+                    icon = Icons.Rounded.Bolt,
+                    contentDesc = stringResource(R.string.desc_spell_flash),
+                    accentColor = RelicGoldBright,
+                    cooldownLeft = hud.flashCooldownLeft,
+                    cooldownTotal = 18f,
+                    activeHighlight = false,
+                    onClick = onCastFlash,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .offset(x = 52.dp, y = (-56).dp)
+                        .testTag("spell_flash_button")
+                )
+
+                // Q Skill (Left of arc, Aim-on-Drag)
                 hud.skills.getOrNull(0)?.let { sk ->
                     SkillOrbButton(
                         skill = sk,
-                        onClick = { onCastSkill(SkillSlot.Q) },
+                        isAiming = hud.activeAimSlot == SkillSlot.Q,
+                        isCancelling = hud.activeAimSlot == SkillSlot.Q && hud.aimCancelling,
+                        onAimChange = { dx, dy, cancel -> onSkillAimChange(SkillSlot.Q, dx, dy, cancel) },
+                        onAimRelease = { onSkillAimRelease(SkillSlot.Q) },
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .offset(x = (-32).dp, y = (-12).dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-92).dp, y = (-56).dp)
                             .testTag("skill_q_button")
                     )
                 }
-                // W Skill (Top-Left of arc)
+                // W Skill (Top of arc, Aim-on-Drag)
                 hud.skills.getOrNull(1)?.let { sk ->
                     SkillOrbButton(
                         skill = sk,
-                        onClick = { onCastSkill(SkillSlot.W) },
+                        isAiming = hud.activeAimSlot == SkillSlot.W,
+                        isCancelling = hud.activeAimSlot == SkillSlot.W && hud.aimCancelling,
+                        onAimChange = { dx, dy, cancel -> onSkillAimChange(SkillSlot.W, dx, dy, cancel) },
+                        onAimRelease = { onSkillAimRelease(SkillSlot.W) },
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .offset(x = (-10).dp, y = 26.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-78).dp, y = (-116).dp)
                             .testTag("skill_w_button")
                     )
                 }
-                // E Ultimate (Top-Right of arc)
+                // E Ultimate (Top-Right of arc, Aim-on-Drag)
                 hud.skills.getOrNull(2)?.let { sk ->
                     SkillOrbButton(
                         skill = sk,
-                        onClick = { onCastSkill(SkillSlot.E) },
+                        isAiming = hud.activeAimSlot == SkillSlot.E,
+                        isCancelling = hud.activeAimSlot == SkillSlot.E && hud.aimCancelling,
+                        onAimChange = { dx, dy, cancel -> onSkillAimChange(SkillSlot.E, dx, dy, cancel) },
+                        onAimRelease = { onSkillAimRelease(SkillSlot.E) },
                         sizeDp = 62,
                         modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .offset(x = (-6).dp, y = 2.dp)
+                            .align(Alignment.BottomEnd)
+                            .offset(x = (-10).dp, y = (-128).dp)
                             .testTag("skill_e_button")
                     )
                 }
+
+                // Wild Rift Target Triad: Minion Target button (left of basic attack)
+                TargetModeButton(
+                    icon = Icons.Rounded.Groups,
+                    contentDesc = stringResource(R.string.desc_target_minion),
+                    accentColor = HealGreen,
+                    onClick = { onAttackWithMode(AttackTargetMode.MINION) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-78).dp, y = (-4).dp)
+                        .testTag("attack_minion_button")
+                )
+
+                // Wild Rift Target Triad: Tower Target button (above basic attack)
+                TargetModeButton(
+                    icon = Icons.Rounded.AccountBalance,
+                    contentDesc = stringResource(R.string.desc_target_tower),
+                    accentColor = GryffindorGlow,
+                    onClick = { onAttackWithMode(AttackTargetMode.TOWER) },
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-6).dp, y = (-78).dp)
+                        .testTag("attack_tower_button")
+                )
 
                 // Primary Basic Attack Orb (Holdable)
                 Box(
@@ -500,29 +648,204 @@ fun BattleHudOverlay(
 }
 
 @Composable
+private fun DragonStatusChip(
+    label: String,
+    accent: Color,
+    container: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = container,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.7f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.LocalFireDepartment,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                color = accent,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun SummonerSpellButton(
+    icon: ImageVector,
+    contentDesc: String,
+    accentColor: Color,
+    cooldownLeft: Float,
+    cooldownTotal: Float,
+    activeHighlight: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ready = cooldownLeft <= 0f
+    val cdFraction = if (cooldownTotal > 0f && !ready) (cooldownLeft / cooldownTotal).coerceIn(0f, 1f) else 0f
+
+    IconButton(
+        onClick = onClick,
+        enabled = ready,
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        activeHighlight -> accentColor.copy(alpha = 0.78f)
+                        ready -> CastleSlate.copy(alpha = 0.90f)
+                        else -> MidnightObsidian.copy(alpha = 0.88f)
+                    }
+                )
+                .border(
+                    width = if (ready) 1.8.dp else 1.dp,
+                    color = if (ready) accentColor.copy(alpha = 0.92f) else ShadowBorder,
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (cdFraction > 0f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawArc(
+                        color = Color.Black.copy(alpha = 0.70f),
+                        startAngle = -90f,
+                        sweepAngle = cdFraction * 360f,
+                        useCenter = true
+                    )
+                }
+            }
+            if (ready) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDesc,
+                    tint = if (activeHighlight) MidnightObsidian else accentColor,
+                    modifier = Modifier.size(20.dp)
+                )
+            } else {
+                Text(
+                    text = "${ceil(cooldownLeft).toInt()}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = ParchmentWhite
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TargetModeButton(
+    icon: ImageVector,
+    contentDesc: String,
+    accentColor: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    IconButton(
+        onClick = onClick,
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(MidnightObsidian.copy(alpha = 0.86f))
+                .border(1.6.dp, accentColor.copy(alpha = 0.88f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDesc,
+                tint = accentColor,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+    }
+}
+
+@Composable
 private fun SkillOrbButton(
     skill: SkillHudState,
-    onClick: () -> Unit,
+    isAiming: Boolean,
+    isCancelling: Boolean,
+    onAimChange: (Float, Float, Boolean) -> Unit,
+    onAimRelease: () -> Unit,
     sizeDp: Int = 56,
     modifier: Modifier = Modifier
 ) {
     val color = Color(skill.colorArgb)
     val cdFraction = if (skill.cooldownTotal > 0f) (skill.cooldownLeft / skill.cooldownTotal).coerceIn(0f, 1f) else 0f
+    val density = LocalDensity.current
+    val maxAimDragPx = with(density) { 46.dp.toPx() }
+    val cancelDistPx = with(density) { 74.dp.toPx() }
+    var dragKnob by remember { mutableStateOf(Offset.Zero) }
+
+    val currentOnAimChange by rememberUpdatedState(onAimChange)
+    val currentOnAimRelease by rememberUpdatedState(onAimRelease)
+    val currentCanCast by rememberUpdatedState(skill.canCast)
 
     Box(
         modifier = modifier
             .size(sizeDp.dp)
             .clip(CircleShape)
             .background(
-                if (skill.canCast) CastleSlate.copy(alpha = 0.92f)
-                else MidnightObsidian.copy(alpha = 0.85f)
+                when {
+                    isCancelling -> DangerRed.copy(alpha = 0.50f)
+                    isAiming -> color.copy(alpha = 0.35f)
+                    skill.canCast -> CastleSlate.copy(alpha = 0.92f)
+                    else -> MidnightObsidian.copy(alpha = 0.85f)
+                }
             )
             .border(
-                width = if (skill.canCast) 2.dp else 1.2.dp,
-                color = if (skill.canCast) color else ShadowBorder,
+                width = if (isAiming) 2.8.dp else if (skill.canCast) 2.dp else 1.2.dp,
+                color = when {
+                    isCancelling -> DangerRed
+                    isAiming -> ParchmentWhite
+                    skill.canCast -> color
+                    else -> ShadowBorder
+                },
                 shape = CircleShape
             )
-            .clickable(enabled = skill.canCast, onClick = onClick),
+            .pointerInput(skill.slot) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!currentCanCast) {
+                        waitForUpOrCancellation()
+                        return@awaitEachGesture
+                    }
+                    var current = Offset.Zero
+                    currentOnAimChange(0f, 0f, false)
+                    drag(down.id) { change ->
+                        change.consume()
+                        current += change.position - change.previousPosition
+                        val dist = current.getDistance()
+                        val cancelling = dist > cancelDistPx ||
+                            (current.x < -maxAimDragPx * 0.72f && current.y < -maxAimDragPx * 0.95f)
+                        val knobRadius = with(density) { 14.dp.toPx() }
+                        dragKnob = if (dist > knobRadius && dist > 0f) {
+                            current * (knobRadius / dist)
+                        } else {
+                            current
+                        }
+                        val normX = (current.x / maxAimDragPx).coerceIn(-1f, 1f)
+                        val normY = (-current.y / maxAimDragPx).coerceIn(-1f, 1f)
+                        currentOnAimChange(normX, normY, cancelling)
+                    }
+                    dragKnob = Offset.Zero
+                    currentOnAimRelease()
+                }
+            },
         contentAlignment = Alignment.Center
     ) {
         if (cdFraction > 0f) {
@@ -534,6 +857,17 @@ private fun SkillOrbButton(
                     useCenter = true
                 )
             }
+        }
+        // Subtle inner aiming pip when dragged
+        if (isAiming) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(dragKnob.x.roundToInt(), dragKnob.y.roundToInt()) }
+                    .size(14.dp)
+                    .clip(CircleShape)
+                    .background((if (isCancelling) DangerRed else color).copy(alpha = 0.9f))
+                    .border(1.dp, ParchmentWhite, CircleShape)
+            )
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -563,9 +897,9 @@ private fun VirtualJoystick(
     modifier: Modifier = Modifier
 ) {
     val density = LocalDensity.current
-    val baseSize = 118.dp
-    val knobSize = 48.dp
-    val maxRadiusPx = with(density) { 40.dp.toPx() }
+    val baseSize = 112.dp
+    val knobSize = 46.dp
+    val maxRadiusPx = with(density) { 38.dp.toPx() }
     var knobOffset by remember { mutableStateOf(Offset.Zero) }
 
     Box(
@@ -651,12 +985,14 @@ private fun MinimapWidget(dots: List<MinimapDot>, modifier: Modifier = Modifier)
             drawLine(laneColor, Offset(w * 0.88f, h * 0.5f), Offset(w * 0.5f, h * 0.88f), strokeWidth = 4f, cap = StrokeCap.Round)
             drawLine(laneColor, Offset(w * 0.5f, h * 0.88f), Offset(w * 0.5f, h * 0.12f), strokeWidth = 5f, cap = StrokeCap.Round)
 
-            // Units & structures
+            // Units, structures & neutral jungle objectives
             for (d in dots) {
                 val px = d.nx * w
                 val py = d.nz * h
                 val col = when {
                     d.kind == 4 -> RelicGoldBright
+                    d.kind == 5 -> GryffindorGlow
+                    d.kind == 6 -> Color(0xFFA8D46A)
                     d.team == Team.ORDER -> Color(0xFF5FA8FF)
                     else -> Color(0xFF2CF296)
                 }
@@ -669,6 +1005,20 @@ private fun MinimapWidget(dots: List<MinimapDot>, modifier: Modifier = Modifier)
                         drawCircle(Color.White, radius = 6.2f, center = Offset(px, py))
                         drawCircle(col, radius = 4.5f, center = Offset(px, py))
                     }
+                    5 -> {
+                        // Epic River Dragon diamond icon
+                        val r = 6.2f
+                        val path = Path().apply {
+                            moveTo(px, py - r)
+                            lineTo(px + r, py)
+                            lineTo(px, py + r)
+                            lineTo(px - r, py)
+                            close()
+                        }
+                        drawPath(path, color = col)
+                        drawPath(path, color = RelicGoldBright, style = Stroke(width = 1.4f))
+                    }
+                    6 -> drawCircle(col, radius = 3.2f, center = Offset(px, py))
                 }
             }
         }
