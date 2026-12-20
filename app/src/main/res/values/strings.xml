@@ -21,6 +21,13 @@
     <string name="desc_spell_flash">Aparatar</string>
     <string name="desc_spell_heal">Curar</string>
     <string name="desc_cancel_skill">Cancelar feitiço</string>
+    <string name="desc_settings">Configurações e gráficos</string>
+    <string name="desc_scoreboard">Abrir placar detalhado</string>
+    <string name="desc_ping_attack">Sinalizar ataque</string>
+    <string name="desc_ping_caution">Sinalizar cuidado</string>
+    <string name="desc_ping_dragon">Sinalizar dragão</string>
+    <string name="label_settings">AJUSTES E HD</string>
+    <string name="label_scoreboard">PLACAR DA PARTIDA</string>
     <string name="desc_recall_base">Retornar à base e curar</string>
     <string name="desc_back">Voltar</string>
     <string name="desc_arena_art">Pátio gótico do castelo ao entardecer</string>

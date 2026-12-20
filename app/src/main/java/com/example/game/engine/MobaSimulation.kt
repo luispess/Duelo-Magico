@@ -34,6 +34,7 @@ class MobaSimulation(
     val effectZones = mutableListOf<EffectZoneEntity>()
     val beams = mutableListOf<BeamVisual>()
     val particles = mutableListOf<ParticleEntity>()
+    val tacticalPings = mutableListOf<TacticalPing>()
 
     // Wild Rift Dragon Buff & Aim Preview & Target Lock
     var orderHasDragonBuff: Boolean = false
@@ -44,8 +45,13 @@ class MobaSimulation(
         private set
     @Volatile var aimPreview: AimPreviewState = AimPreviewState()
         private set
+    @Volatile var hdUltra: Boolean = true
+    @Volatile var cameraZoom: CameraZoomLevel = CameraZoomLevel.DEFAULT
+    @Volatile var autoTargetMinionFirst: Boolean = false
+    @Volatile var currentFps: Int = 60
     private var orderKillStreak = 0
     private var orderStreakTimer = 0f
+    private var nextPingId = 1L
 
     private data class WorldFloatingText(
         val id: Long,
@@ -140,6 +146,7 @@ class MobaSimulation(
         effectZones.clear()
         beams.clear()
         particles.clear()
+        tacticalPings.clear()
         floatingTexts.clear()
         orderHasDragonBuff = false
         darkHasDragonBuff = false
@@ -379,12 +386,14 @@ class MobaSimulation(
             lockedTargetId = if (p.isAlive) findBestEnemyTarget(p, p.def.attackRange + 1.2f)?.id else null
         }
 
-        // Update projectiles, zones, beams, particles, floating text
+        // Update projectiles, zones, beams, particles, pings, floating text
         stepProjectiles(dt)
         stepZones(dt, dealEffects = true)
         stepBeams(dt)
         stepParticles(dt)
         stepFloatingTexts(dt)
+        for (ping in tacticalPings) ping.life -= dt
+        tacticalPings.removeAll { it.life <= 0f }
 
         // Check win condition
         val orderNexus = nexuses.firstOrNull { it.team == Team.ORDER }
@@ -605,13 +614,21 @@ class MobaSimulation(
                 moveHeroToward(hero, target.x, target.z, dt)
             }
         } else {
-            // March down assigned lane
-            val path = ArenaLayout.lanePath(hero.lane, hero.team)
-            val wp = path[hero.waypointIndex.coerceIn(0, path.lastIndex)]
-            if (dist(hero.x, hero.z, wp.x, wp.z) < 3.2f && hero.waypointIndex < path.lastIndex) {
-                hero.waypointIndex++
+            // Allied AI responds to active ATTACK or DRAGON tactical pings!
+            val rallyPing = if (hero.team == Team.ORDER) {
+                tacticalPings.lastOrNull { it.type == PingType.ATTACK || it.type == PingType.DRAGON }
+            } else null
+            if (rallyPing != null && dist(hero.x, hero.z, rallyPing.x, rallyPing.z) < 42f && dist(hero.x, hero.z, rallyPing.x, rallyPing.z) > 3.5f) {
+                moveHeroToward(hero, rallyPing.x, rallyPing.z, dt)
+            } else {
+                // March down assigned lane
+                val path = ArenaLayout.lanePath(hero.lane, hero.team)
+                val wp = path[hero.waypointIndex.coerceIn(0, path.lastIndex)]
+                if (dist(hero.x, hero.z, wp.x, wp.z) < 3.2f && hero.waypointIndex < path.lastIndex) {
+                    hero.waypointIndex++
+                }
+                moveHeroToward(hero, wp.x, wp.z, dt)
             }
-            moveHeroToward(hero, wp.x, wp.z, dt)
         }
     }
 
@@ -928,6 +945,44 @@ class MobaSimulation(
             addFloatingText(hero.x, 2.5f, hero.z, "Retornando...", 0xFF82D4FF.toInt(), 1.0f)
             audio.playCast(1.3f)
         }
+    }
+
+    fun sendPing(type: PingType, worldX: Float? = null, worldZ: Float? = null) {
+        synchronized(this) {
+            if (mode != AppScreen.PLAYING) return
+            val hero = playerHero
+            val tx: Float
+            val tz: Float
+            when {
+                worldX != null && worldZ != null -> {
+                    tx = worldX.coerceIn(-48f, 48f)
+                    tz = worldZ.coerceIn(-48f, 48f)
+                }
+                type == PingType.DRAGON -> {
+                    tx = ArenaLayout.DRAGON_PIT.x
+                    tz = ArenaLayout.DRAGON_PIT.z
+                }
+                else -> {
+                    tx = hero?.x ?: 0f
+                    tz = hero?.z ?: 0f
+                }
+            }
+            if (tacticalPings.size >= 4) tacticalPings.removeAt(0)
+            tacticalPings.add(TacticalPing(nextPingId++, tx, tz, type, life = 4.2f, maxLife = 4.2f))
+            showBanner("SINAL: ${type.label}", isEnemy = type == PingType.CAUTION, duration = 2.0f)
+            audio.playPing(urgent = type != PingType.CAUTION)
+            onHaptic?.invoke(1)
+        }
+    }
+
+    fun sendMinimapPing(nx: Float, nz: Float) {
+        // Inverse of toMinimap(x, z): u = 0.5 + (-x + z)/184, v = 0.5 - (x + z)/184
+        val du = (nx.coerceIn(0.05f, 0.95f) - 0.5f) * 184f
+        val dv = (0.5f - nz.coerceIn(0.05f, 0.95f)) * 184f
+        val wx = (dv - du) * 0.5f
+        val wz = (dv + du) * 0.5f
+        val nearDragon = dist(wx, wz, ArenaLayout.DRAGON_PIT.x, ArenaLayout.DRAGON_PIT.z) < 11f
+        sendPing(if (nearDragon) PingType.DRAGON else PingType.CAUTION, wx, wz)
     }
 
     fun playerBuyUpgrade(id: String) {
@@ -1956,7 +2011,8 @@ class MobaSimulation(
                 HeroScoreRow(
                     id = h.id, name = h.def.shortName, team = h.team, isPlayer = h.isPlayer,
                     kills = h.kills, deaths = h.deaths, assists = h.assists,
-                    damageDealt = h.damageDealt.toInt(), gold = h.gold, isMvp = h.id == mvpHero?.id
+                    damageDealt = h.damageDealt.toInt(), gold = h.gold, isMvp = h.id == mvpHero?.id,
+                    level = h.level, cs = h.cs, isAlive = h.isAlive, respawnSec = h.respawnTimer
                 )
             }
 
@@ -2003,7 +2059,18 @@ class MobaSimulation(
                 winnerTeam = winnerTeam,
                 scoreboard = rows,
                 towersDestroyedByOrder = towers.count { it.team == Team.DARK && !it.isAlive },
-                towersDestroyedByDark = towers.count { it.team == Team.ORDER && !it.isAlive }
+                towersDestroyedByDark = towers.count { it.team == Team.ORDER && !it.isAlive },
+                fps = currentFps,
+                minimapPings = tacticalPings.map { ping ->
+                    val pVec = toMinimap(ping.x, ping.z)
+                    val kind = when (ping.type) {
+                        PingType.ATTACK -> 7
+                        PingType.CAUTION -> 8
+                        PingType.DRAGON -> 9
+                    }
+                    MinimapDot(pVec.x, pVec.z, Team.ORDER, kind)
+                },
+                dragonAlive = dragon?.isAlive ?: false
             )
         }
     }

@@ -35,9 +35,19 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
     private val _careerStats = MutableStateFlow(loadStats())
     val careerStats: StateFlow<PlayerCareerStats> = _careerStats.asStateFlow()
 
+    private val _settings = MutableStateFlow(loadSettings())
+    val settings: StateFlow<GameSettings> = _settings.asStateFlow()
+
+    private val _showScoreboard = MutableStateFlow(false)
+    val showScoreboard: StateFlow<Boolean> = _showScoreboard.asStateFlow()
+
+    private val _showSettings = MutableStateFlow(false)
+    val showSettings: StateFlow<Boolean> = _showSettings.asStateFlow()
+
     private var rootViewRef: View? = null
 
     init {
+        applySettingsToSimulation(_settings.value)
         simulation.onHaptic = { level ->
             rootViewRef?.post {
                 val flag = if (level >= 2) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP
@@ -49,10 +59,13 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
             val updated = PlayerCareerStats(
                 matchesPlayed = current.matchesPlayed + 1,
                 wins = current.wins + if (won) 1 else 0,
-                totalKills = current.totalKills + kills
+                totalKills = current.totalKills + kills,
+                bestKills = maxOf(current.bestKills, kills)
             )
             _careerStats.value = updated
             saveStats(updated)
+            _showScoreboard.value = false
+            _showSettings.value = false
             _screen.value = AppScreen.MATCH_END
         }
 
@@ -84,6 +97,8 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun startBattle() {
+        _showScoreboard.value = false
+        _showSettings.value = false
         simulation.startMatch(_selectedChampion.value.id)
         _hud.value = simulation.buildHudSnapshot()
         _screen.value = AppScreen.PLAYING
@@ -91,14 +106,56 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
 
     fun backToHome() {
         audio.playCast(0.9f)
+        _showScoreboard.value = false
+        _showSettings.value = false
         simulation.setScreenMode(AppScreen.HOME)
         _screen.value = AppScreen.HOME
     }
 
     fun togglePause() {
         if (_screen.value != AppScreen.PLAYING) return
+        _showScoreboard.value = false
+        _showSettings.value = false
         simulation.isPaused = !simulation.isPaused
         _hud.value = simulation.buildHudSnapshot()
+    }
+
+    fun toggleScoreboard() {
+        if (_screen.value != AppScreen.PLAYING) return
+        _showSettings.value = false
+        _showScoreboard.value = !_showScoreboard.value
+    }
+
+    fun toggleSettings() {
+        _showScoreboard.value = false
+        _showSettings.value = !_showSettings.value
+    }
+
+    fun toggleHdUltra() {
+        val next = _settings.value.copy(hdUltra = !_settings.value.hdUltra)
+        updateSettings(next)
+    }
+
+    fun toggleShowFps() {
+        val next = _settings.value.copy(showFps = !_settings.value.showFps)
+        updateSettings(next)
+    }
+
+    fun setCameraZoom(zoom: CameraZoomLevel) {
+        val next = _settings.value.copy(cameraZoom = zoom)
+        updateSettings(next)
+    }
+
+    private fun updateSettings(next: GameSettings) {
+        _settings.value = next
+        applySettingsToSimulation(next)
+        saveSettings(next)
+    }
+
+    private fun applySettingsToSimulation(s: GameSettings) {
+        simulation.hdUltra = s.hdUltra
+        simulation.cameraZoom = s.cameraZoom
+        simulation.autoTargetMinionFirst = s.autoTargetMinionFirst
     }
 
     fun toggleMute() {
@@ -145,6 +202,14 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
         simulation.playerRecall()
     }
 
+    fun sendPing(type: PingType) {
+        simulation.sendPing(type)
+    }
+
+    fun sendMinimapPing(nx: Float, nz: Float) {
+        simulation.sendMinimapPing(nx, nz)
+    }
+
     fun buyUpgrade(id: String) {
         simulation.playerBuyUpgrade(id)
     }
@@ -152,7 +217,8 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
     private fun loadStats(): PlayerCareerStats = PlayerCareerStats(
         matchesPlayed = prefs.getInt("matches", 0),
         wins = prefs.getInt("wins", 0),
-        totalKills = prefs.getInt("kills", 0)
+        totalKills = prefs.getInt("kills", 0),
+        bestKills = prefs.getInt("best_kills", 0)
     )
 
     private fun saveStats(stats: PlayerCareerStats) {
@@ -160,6 +226,25 @@ class MobaGameViewModel(app: Application) : AndroidViewModel(app) {
             .putInt("matches", stats.matchesPlayed)
             .putInt("wins", stats.wins)
             .putInt("kills", stats.totalKills)
+            .putInt("best_kills", stats.bestKills)
+            .apply()
+    }
+
+    private fun loadSettings(): GameSettings {
+        val zoomName = prefs.getString("camera_zoom", CameraZoomLevel.DEFAULT.name)
+        val zoom = CameraZoomLevel.entries.firstOrNull { it.name == zoomName } ?: CameraZoomLevel.DEFAULT
+        return GameSettings(
+            hdUltra = prefs.getBoolean("hd_ultra", true),
+            showFps = prefs.getBoolean("show_fps", true),
+            cameraZoom = zoom
+        )
+    }
+
+    private fun saveSettings(s: GameSettings) {
+        prefs.edit()
+            .putBoolean("hd_ultra", s.hdUltra)
+            .putBoolean("show_fps", s.showFps)
+            .putString("camera_zoom", s.cameraZoom.name)
             .apply()
     }
 

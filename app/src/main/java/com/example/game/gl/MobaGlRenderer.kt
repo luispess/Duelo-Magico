@@ -41,6 +41,8 @@ class MobaGlRenderer(
     private var viewportW = 1280
     private var viewportH = 720
     private var lastFrameNs = 0L
+    private var fpsAccumSec = 0f
+    private var fpsFrames = 0
 
     private var camTargetX = 0f
     private var camTargetZ = 0f
@@ -58,22 +60,23 @@ class MobaGlRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.045f, 0.068f, 0.138f, 1.0f)
+        GLES20.glClearColor(0.042f, 0.064f, 0.132f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glEnable(GLES20.GL_BLEND)
         GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
 
         shader = GlShader()
+        // High-definition smoother geometry tessellation
         box = GlPrimitives.createBox()
-        cylinder = GlPrimitives.createCylinder(14, 1f)
-        taperedCyl = GlPrimitives.createCylinder(14, 0.62f)
-        cone = GlPrimitives.createCone(12)
-        sphere = GlPrimitives.createSphere(8, 12)
-        disc = GlPrimitives.createDisc(28)
-        ring = GlPrimitives.createRing(32, 0.82f)
+        cylinder = GlPrimitives.createCylinder(24, 1f)
+        taperedCyl = GlPrimitives.createCylinder(24, 0.62f)
+        cone = GlPrimitives.createCone(20)
+        sphere = GlPrimitives.createSphere(14, 22)
+        disc = GlPrimitives.createDisc(40)
+        ring = GlPrimitives.createRing(48, 0.84f)
 
-        // Load Nano Banana generated painted textures into OpenGL ES!
+        // Load Nano Banana generated painted textures into OpenGL ES with anisotropic filtering
         texGrass = GlShader.loadTexture(context, R.drawable.img_arena_ground_tex_1797725699300)
         texStone = GlShader.loadTexture(context, R.drawable.img_stone_brick_tex_1797725698532)
         texRobe = GlShader.loadTexture(context, R.drawable.img_hero_robes_tex_1797725698923)
@@ -94,6 +97,14 @@ class MobaGlRenderer(
         val dt = if (lastFrameNs == 0L) 0.016f else ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
         lastFrameNs = now
 
+        fpsAccumSec += dt
+        fpsFrames++
+        if (fpsAccumSec >= 0.45f) {
+            simulation.currentFps = (fpsFrames / fpsAccumSec).roundToInt().coerceIn(1, 144)
+            fpsAccumSec = 0f
+            fpsFrames = 0
+        }
+
         simulation.step(dt)
 
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
@@ -106,9 +117,14 @@ class MobaGlRenderer(
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
         simulation.updateViewProjection(vpMatrix, viewportW, viewportH)
 
-        GLES20.glUniform3f(shader.uLightDir, -0.45f, 0.85f, -0.32f)
-        GLES20.glUniform3f(shader.uFogColor, 0.05f, 0.078f, 0.15f)
+        GLES20.glUniform3f(shader.uLightDir, -0.45f, 0.86f, -0.32f)
+        GLES20.glUniform3f(shader.uFogColor, 0.048f, 0.074f, 0.148f)
         GLES20.glUniform3f(shader.uCamPos, camEyeX, camEyeY, camEyeZ)
+        GLES20.glUniform1f(shader.uHdMode, if (simulation.hdUltra) 1f else 0f)
+        GLES20.glUniform1f(shader.uTime, time)
+        GLES20.glUniform1f(shader.uIsWater, 0f)
+        GLES20.glUniform1f(shader.uSpecStrength, 0.18f)
+        GLES20.glUniform1f(shader.uSpecPower, 24f)
         GLES20.glUniform1i(shader.uTexture, 0)
 
         synchronized(simulation) {
@@ -159,9 +175,13 @@ class MobaGlRenderer(
                 val lerp = (dt * 7.5f).coerceIn(0f, 1f)
                 camTargetX += (goalX - camTargetX) * lerp
                 camTargetZ += (goalZ - camTargetZ) * lerp
-                camEyeX = camTargetX - 13.5f + sx
-                camEyeY = 22.0f
-                camEyeZ = camTargetZ - 13.5f + sz
+                val zoom = simulation.cameraZoom
+                val goalEyeX = camTargetX - zoom.eyeDist + sx
+                val goalEyeY = zoom.eyeHeight
+                val goalEyeZ = camTargetZ - zoom.eyeDist + sz
+                camEyeX += (goalEyeX - camEyeX) * (dt * 8f).coerceIn(0f, 1f)
+                camEyeY += (goalEyeY - camEyeY) * (dt * 8f).coerceIn(0f, 1f)
+                camEyeZ += (goalEyeZ - camEyeZ) * (dt * 8f).coerceIn(0f, 1f)
             }
         }
     }
@@ -197,10 +217,10 @@ class MobaGlRenderer(
         // Massive hand-painted mossy grass ground (114 x 114 with repeated tile texture!)
         drawMesh(box, 0f, -0.55f, 0f, 114f, 1.0f, 114f, 0f, 0.58f, 0.68f, 0.60f, 1f, 0f, 0f, texGrass, 14f, 14f)
 
-        // Enchanted diagonal river (x + z = 0) with flowing shimmer
+        // Enchanted diagonal river (x + z = 0) with HD procedural caustic wave normals & moonlit specular
         val riverPulse = sin(time * 2.2f) * 0.04f
-        drawMesh(box, 0f, -0.01f, 0f, 134f, 0.08f, 8.2f, 45f, 0.11f, 0.42f + riverPulse, 0.72f + riverPulse, 0.96f, 0.48f, 0f)
-        drawMesh(box, 0f, 0.035f, 0f, 132f, 0.02f, 3.0f, 45f, 0.30f, 0.74f, 0.98f, 0.46f, 0.85f, 0f)
+        drawMesh(box, 0f, -0.01f, 0f, 134f, 0.08f, 8.2f, 45f, 0.11f, 0.42f + riverPulse, 0.72f + riverPulse, 0.96f, 0.25f, 0f, specStrength = 0.95f, specPower = 48f, isWater = true)
+        drawMesh(box, 0f, 0.035f, 0f, 132f, 0.02f, 3.0f, 45f, 0.30f, 0.74f, 0.98f, 0.44f, 0.75f, 0f, specStrength = 0.8f, specPower = 60f, isWater = true)
         // Animated river water foam ripples drifting gently along river
         for (i in -4..4) {
             val drift = ((time * 2.6f + i * 11f) % 88f) - 44f
@@ -306,8 +326,9 @@ class MobaGlRenderer(
 
     private fun drawAmbientLife(time: Float) {
         GLES20.glDepthMask(false)
-        // 56 golden & emerald floating fireflies
-        for (i in 0 until 56) {
+        // Ambient golden & emerald floating fireflies (56 in HD Ultra, 20 in Performance)
+        val fireflyCount = if (simulation.hdUltra) 56 else 20
+        for (i in 0 until fireflyCount) {
             val fx = fireflySeeds[i * 3] + sin(time * 0.5f + i) * 1.4f
             val fy = fireflySeeds[i * 3 + 1] + sin(time * 1.6f + i) * 0.6f
             val fz = fireflySeeds[i * 3 + 2] + cos(time * 0.45f + i) * 1.4f
@@ -389,9 +410,19 @@ class MobaGlRenderer(
 
             drawMesh(cylinder, nx.x, 0.5f, nx.z, 5.8f, 1.0f, 5.8f, 0f, 0.58f, 0.60f, 0.68f, 1f, 0f, nx.hitFlash, texStone, 4f, 1f)
             drawMesh(cylinder, nx.x, 1.25f, nx.z, 4.2f, 0.7f, 4.2f, 0f, r * 0.72f, g * 0.72f, b * 0.72f, 1f, 0.1f, nx.hitFlash, texRobe, 3f, 1f)
-            drawMesh(sphere, nx.x, 4.0f + bob, nx.z, 2.7f, 3.6f, 2.7f, time * 25f, r, g, b, 0.97f, 0.95f, nx.hitFlash)
+            drawMesh(sphere, nx.x, 4.0f + bob, nx.z, 2.7f, 3.6f, 2.7f, time * 25f, r, g, b, 0.97f, 0.95f, nx.hitFlash, specStrength = 0.85f, specPower = 48f)
             drawMesh(ring, nx.x, 3.9f + bob, nx.z, 5.5f, 1f, 5.5f, time * 45f, r, g, b, 0.88f, 1f, 0f)
             drawMesh(ring, nx.x, 2.0f, nx.z, 7.2f, 1f, 7.2f, -time * 22f, r, g, b, 0.58f, 1f, 0f)
+            // Orbiting glowing arcane rune satellites around each Nexus
+            if (simulation.hdUltra) {
+                for (s in 0 until 4) {
+                    val sa = time * 1.15f + s * (PI.toFloat() / 2f)
+                    val sx = nx.x + cos(sa) * 4.4f
+                    val sz = nx.z + sin(sa) * 4.4f
+                    val sy = 3.2f + sin(time * 3.0f + s) * 0.65f
+                    drawMesh(cone, sx, sy, sz, 0.52f, 1.05f, 0.52f, time * 70f, r, g, b, 0.92f, 1f, 0f)
+                }
+            }
         }
     }
 
@@ -668,6 +699,17 @@ class MobaGlRenderer(
             }
         }
 
+        // 4. Expanding 3D Tactical Ping Beacons (Attack / Caution / Dragon)
+        for (ping in simulation.tacticalPings) {
+            val ratio = (ping.life / ping.maxLife).coerceIn(0f, 1f)
+            val pulse = ((time * 2.4f) % 1f)
+            val c = ping.type.colorArgb
+            val r = red(c); val g = green(c); val b = blue(c)
+            drawMesh(ring, ping.x, 0.16f, ping.z, 2.5f + pulse * 6.5f, 1f, 2.5f + pulse * 6.5f, time * 40f, r, g, b, (1f - pulse) * ratio * 0.95f, 1f, 0f)
+            drawMesh(cylinder, ping.x, 3.6f * ratio, ping.z, 0.34f, 7.2f * ratio, 0.34f, 0f, r, g, b, 0.42f * ratio, 1f, 0f)
+            drawMesh(sphere, ping.x, 7.2f * ratio + sin(time * 8f) * 0.3f, ping.z, 0.72f, 0.72f, 0.72f, 0f, r, g, b, 0.95f * ratio, 1f, 0f)
+        }
+
         // Faint basic attack range indicator while holding attack button
         if (simulation.basicAttackHeld && !aim.active) {
             drawMesh(ring, player.x, 0.09f, player.z, player.def.attackRange * 2f, 1f, player.def.attackRange * 2f, 0f, 1f, 0.85f, 0.45f, 0.22f, 1f, 0f)
@@ -727,7 +769,10 @@ class MobaGlRenderer(
         flash: Float,
         textureId: Int = 0,
         uvScaleX: Float = 1f,
-        uvScaleY: Float = 1f
+        uvScaleY: Float = 1f,
+        specStrength: Float = 0.22f,
+        specPower: Float = 26f,
+        isWater: Boolean = false
     ) {
         Matrix.setIdentityM(modelMatrix, 0)
         Matrix.translateM(modelMatrix, 0, tx, ty, tz)
@@ -740,6 +785,9 @@ class MobaGlRenderer(
         GLES20.glUniform4f(shader.uColor, r, g, b, a)
         GLES20.glUniform1f(shader.uEmissive, emissive)
         GLES20.glUniform1f(shader.uFlash, flash)
+        GLES20.glUniform1f(shader.uSpecStrength, specStrength)
+        GLES20.glUniform1f(shader.uSpecPower, specPower)
+        GLES20.glUniform1f(shader.uIsWater, if (isWater) 1f else 0f)
 
         if (textureId != 0) {
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

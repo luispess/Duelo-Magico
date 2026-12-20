@@ -88,6 +88,15 @@ class MagicAudioEngine {
         playChime(floatArrayOf(392f, 349.23f, 311.13f, 261.63f), 700, 0.20f)
     }
 
+    fun playPing(urgent: Boolean = false) {
+        if (isMuted) return
+        if (urgent) {
+            playChime(floatArrayOf(880f, 1174.66f, 880f), 260, 0.16f)
+        } else {
+            playChime(floatArrayOf(659.25f, 987.77f), 200, 0.14f)
+        }
+    }
+
     private fun playTone(
         durationMs: Int,
         startFreq: Float,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
@@ -53,6 +54,7 @@ import kotlin.math.*
 @Composable
 fun BattleHudOverlay(
     hud: HudSnapshot,
+    settings: GameSettings,
     isMuted: Boolean,
     onJoystickChange: (Float, Float) -> Unit,
     onAttackHoldChange: (Boolean) -> Unit,
@@ -63,6 +65,10 @@ fun BattleHudOverlay(
     onCastHeal: () -> Unit,
     onRecall: () -> Unit,
     onBuyUpgrade: (String) -> Unit,
+    onSendPing: (PingType) -> Unit,
+    onMinimapPing: (Float, Float) -> Unit,
+    onOpenScoreboard: () -> Unit,
+    onOpenSettings: () -> Unit,
     onTogglePause: () -> Unit,
     onToggleMute: () -> Unit
 ) {
@@ -97,13 +103,47 @@ fun BattleHudOverlay(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            // Left: Minimap
-            MinimapWidget(
-                dots = hud.minimapDots,
-                modifier = Modifier.size(108.dp)
-            )
+            // Left: Interactive Minimap + Quick Tactical Pings
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.Start
+            ) {
+                MinimapWidget(
+                    dots = hud.minimapDots,
+                    pings = hud.minimapPings,
+                    onTapMap = onMinimapPing,
+                    modifier = Modifier.size(106.dp)
+                )
+                // Quick Tactical Ping Bar (Attack / Caution / Dragon)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    QuickPingMiniButton(
+                        icon = Icons.Rounded.GpsFixed,
+                        contentDesc = stringResource(R.string.desc_ping_attack),
+                        tint = GryffindorGlow,
+                        onClick = { onSendPing(PingType.ATTACK) },
+                        testTag = "ping_attack_button"
+                    )
+                    QuickPingMiniButton(
+                        icon = Icons.Rounded.Warning,
+                        contentDesc = stringResource(R.string.desc_ping_caution),
+                        tint = RelicGoldBright,
+                        onClick = { onSendPing(PingType.CAUTION) },
+                        testTag = "ping_caution_button"
+                    )
+                    QuickPingMiniButton(
+                        icon = Icons.Rounded.LocalFireDepartment,
+                        contentDesc = stringResource(R.string.desc_ping_dragon),
+                        tint = if (hud.dragonAlive) GryffindorGlow else MistGrey,
+                        onClick = { onSendPing(PingType.DRAGON) },
+                        testTag = "ping_dragon_button"
+                    )
+                }
+            }
 
-            // Center: Scoreboard Pill + Dragon Status
+            // Center: Clickable Scoreboard Pill + Dragon Status
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -111,7 +151,10 @@ fun BattleHudOverlay(
                 Surface(
                     shape = RoundedCornerShape(22.dp),
                     color = MidnightObsidian.copy(alpha = 0.80f),
-                    border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.35f))
+                    border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.35f)),
+                    modifier = Modifier
+                        .clickable { onOpenScoreboard() }
+                        .testTag("hud_scoreboard_pill")
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
@@ -184,61 +227,94 @@ fun BattleHudOverlay(
                 }
             }
 
-            // Right: Gold chip + Mute + Pause
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            // Right: Gold chip + Settings + Mute + Pause + optional HD/FPS badge
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MidnightObsidian.copy(alpha = 0.82f),
-                    border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.45f))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MidnightObsidian.copy(alpha = 0.82f),
+                        border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MonetizationOn,
+                                contentDescription = null,
+                                tint = RelicGold,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "${hud.playerGold}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = RelicGoldBright
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onOpenSettings,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MidnightObsidian.copy(alpha = 0.78f))
+                            .testTag("hud_settings_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.MonetizationOn,
-                            contentDescription = null,
-                            tint = RelicGold,
-                            modifier = Modifier.size(16.dp)
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = stringResource(R.string.desc_settings),
+                            tint = if (settings.hdUltra) RelicGoldBright else MistGrey,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Text(
-                            text = "${hud.playerGold}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = RelicGoldBright
+                    }
+                    IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MidnightObsidian.copy(alpha = 0.78f))
+                            .testTag("hud_mute_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = stringResource(R.string.desc_mute_audio),
+                            tint = ParchmentWhite,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onTogglePause,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MidnightObsidian.copy(alpha = 0.78f))
+                            .testTag("hud_pause_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = stringResource(R.string.desc_pause_game),
+                            tint = RelicGoldBright,
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }
-                IconButton(
-                    onClick = onToggleMute,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MidnightObsidian.copy(alpha = 0.78f))
-                        .testTag("hud_mute_button")
-                ) {
-                    Icon(
-                        imageVector = if (isMuted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = stringResource(R.string.desc_mute_audio),
-                        tint = ParchmentWhite,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-                IconButton(
-                    onClick = onTogglePause,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MidnightObsidian.copy(alpha = 0.78f))
-                        .testTag("hud_pause_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Pause,
-                        contentDescription = stringResource(R.string.desc_pause_game),
-                        tint = RelicGoldBright,
-                        modifier = Modifier.size(22.dp)
-                    )
+                if (settings.showFps) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MidnightObsidian.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, ShadowBorder.copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "${if (settings.hdUltra) "HD" else "PERF"} • ${hud.fps} FPS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = if (hud.fps >= 45) HealGreen else RelicGoldBright,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                        )
+                    }
                 }
             }
         }
@@ -952,12 +1028,54 @@ private fun VirtualJoystick(
 }
 
 @Composable
-private fun MinimapWidget(dots: List<MinimapDot>, modifier: Modifier = Modifier) {
+private fun QuickPingMiniButton(
+    icon: ImageVector,
+    contentDesc: String,
+    tint: Color,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    Box(
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MidnightObsidian.copy(alpha = 0.80f))
+            .border(1.dp, tint.copy(alpha = 0.65f), CircleShape)
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDesc,
+            tint = tint,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}
+
+@Composable
+private fun MinimapWidget(
+    dots: List<MinimapDot>,
+    pings: List<MinimapDot>,
+    onTapMap: (Float, Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentOnTap by rememberUpdatedState(onTapMap)
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = MidnightObsidian.copy(alpha = 0.84f),
         border = BorderStroke(1.5.dp, RelicGold.copy(alpha = 0.45f)),
         modifier = modifier
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val nx = (offset.x / size.width).coerceIn(0f, 1f)
+                    val nz = (offset.y / size.height).coerceIn(0f, 1f)
+                    currentOnTap(nx, nz)
+                }
+            }
+            .testTag("hud_minimap")
     ) {
         Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             val w = size.width
@@ -1006,7 +1124,6 @@ private fun MinimapWidget(dots: List<MinimapDot>, modifier: Modifier = Modifier)
                         drawCircle(col, radius = 4.5f, center = Offset(px, py))
                     }
                     5 -> {
-                        // Epic River Dragon diamond icon
                         val r = 6.2f
                         val path = Path().apply {
                             moveTo(px, py - r)
@@ -1020,6 +1137,19 @@ private fun MinimapWidget(dots: List<MinimapDot>, modifier: Modifier = Modifier)
                     }
                     6 -> drawCircle(col, radius = 3.2f, center = Offset(px, py))
                 }
+            }
+
+            // Tactical Ping Rings on Minimap
+            for (p in pings) {
+                val px = p.nx * w
+                val py = p.nz * h
+                val pCol = when (p.kind) {
+                    7 -> GryffindorGlow
+                    9 -> Color(0xFFFF9233)
+                    else -> RelicGoldBright
+                }
+                drawCircle(pCol, radius = 10f, center = Offset(px, py), style = Stroke(width = 2.2f))
+                drawCircle(pCol.copy(alpha = 0.35f), radius = 5.5f, center = Offset(px, py))
             }
         }
     }

@@ -29,6 +29,7 @@ import com.example.ui.theme.*
 fun PauseDialog(
     onResume: () -> Unit,
     onRestart: () -> Unit,
+    onOpenSettings: () -> Unit,
     onQuitToMenu: () -> Unit
 ) {
     BackHandler { onResume() }
@@ -68,6 +69,17 @@ fun PauseDialog(
                         .testTag("pause_resume_button")
                 ) {
                     Text(stringResource(R.string.btn_resume), style = MaterialTheme.typography.labelLarge)
+                }
+                OutlinedButton(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, RelicGold.copy(alpha = 0.5f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("pause_settings_button")
+                ) {
+                    Text(stringResource(R.string.label_settings), style = MaterialTheme.typography.labelLarge, color = RelicGoldBright)
                 }
                 OutlinedButton(
                     onClick = onRestart,
@@ -190,7 +202,13 @@ fun MatchEndOverlay(
                                 text = "${row.kills}/${row.deaths}",
                                 style = MaterialTheme.typography.labelLarge,
                                 color = ParchmentWhite,
-                                modifier = Modifier.weight(0.6f)
+                                modifier = Modifier.weight(0.55f)
+                            )
+                            Text(
+                                text = "${row.cs} CS",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HealGreen,
+                                modifier = Modifier.weight(0.5f)
                             )
                             Text(
                                 text = "${row.damageDealt} dano",

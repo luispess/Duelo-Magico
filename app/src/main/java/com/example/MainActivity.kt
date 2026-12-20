@@ -39,9 +39,12 @@ class MainActivity : ComponentActivity() {
                 val hud by vm.hud.collectAsStateWithLifecycle()
                 val isMuted by vm.isMuted.collectAsStateWithLifecycle()
                 val stats by vm.careerStats.collectAsStateWithLifecycle()
+                val settings by vm.settings.collectAsStateWithLifecycle()
+                val showScoreboard by vm.showScoreboard.collectAsStateWithLifecycle()
+                val showSettings by vm.showSettings.collectAsStateWithLifecycle()
 
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // Persistent live 3D OpenGL ES arena powering Home, Champion Select turntable, and Battle
+                    // Persistent live 3D OpenGL ES HD arena powering Home, Champion Select turntable, and Battle
                     MobaGlSurface(
                         simulation = vm.simulation,
                         modifier = Modifier.fillMaxSize()
@@ -67,6 +70,7 @@ class MainActivity : ComponentActivity() {
                         AppScreen.PLAYING -> {
                             BattleHudOverlay(
                                 hud = hud,
+                                settings = settings,
                                 isMuted = isMuted,
                                 onJoystickChange = { x, y -> vm.setJoystick(x, y) },
                                 onAttackHoldChange = { held -> vm.setBasicAttackHeld(held) },
@@ -77,13 +81,24 @@ class MainActivity : ComponentActivity() {
                                 onCastHeal = { vm.castHealSpell() },
                                 onRecall = { vm.recallToBase() },
                                 onBuyUpgrade = { id -> vm.buyUpgrade(id) },
+                                onSendPing = { type -> vm.sendPing(type) },
+                                onMinimapPing = { nx, nz -> vm.sendMinimapPing(nx, nz) },
+                                onOpenScoreboard = { vm.toggleScoreboard() },
+                                onOpenSettings = { vm.toggleSettings() },
                                 onTogglePause = { vm.togglePause() },
                                 onToggleMute = { vm.toggleMute() }
                             )
-                            if (hud.isPaused) {
+                            if (showScoreboard) {
+                                LiveScoreboardOverlay(
+                                    hud = hud,
+                                    onClose = { vm.toggleScoreboard() }
+                                )
+                            }
+                            if (hud.isPaused && !showSettings) {
                                 PauseDialog(
                                     onResume = { vm.togglePause() },
                                     onRestart = { vm.startBattle() },
+                                    onOpenSettings = { vm.toggleSettings() },
                                     onQuitToMenu = { vm.backToHome() }
                                 )
                             }
@@ -93,6 +108,19 @@ class MainActivity : ComponentActivity() {
                             hud = hud,
                             onPlayAgain = { vm.startBattle() },
                             onChooseChampion = { vm.openChampionSelect() }
+                        )
+                    }
+
+                    if (showSettings) {
+                        SettingsModalOverlay(
+                            settings = settings,
+                            isMuted = isMuted,
+                            stats = stats,
+                            onToggleHd = { vm.toggleHdUltra() },
+                            onToggleFps = { vm.toggleShowFps() },
+                            onSelectZoom = { zoom -> vm.setCameraZoom(zoom) },
+                            onToggleMute = { vm.toggleMute() },
+                            onClose = { vm.toggleSettings() }
                         )
                     }
                 }

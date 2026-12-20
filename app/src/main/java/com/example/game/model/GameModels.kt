@@ -344,7 +344,39 @@ data class HeroScoreRow(
     val assists: Int,
     val damageDealt: Int,
     val gold: Int,
-    val isMvp: Boolean
+    val isMvp: Boolean,
+    val level: Int = 1,
+    val cs: Int = 0,
+    val isAlive: Boolean = true,
+    val respawnSec: Float = 0f
+)
+
+enum class PingType(val label: String, val colorArgb: Int) {
+    ATTACK("ATACAR!", 0xFFFF5A5F.toInt()),
+    CAUTION("CUIDADO!", 0xFFFFD166.toInt()),
+    DRAGON("DRAGÃO!", 0xFFFF9233.toInt())
+}
+
+data class TacticalPing(
+    val id: Long,
+    val x: Float,
+    val z: Float,
+    val type: PingType,
+    var life: Float,
+    val maxLife: Float
+)
+
+enum class CameraZoomLevel(val label: String, val eyeDist: Float, val eyeHeight: Float) {
+    CLOSE("Perto", 11.2f, 18.2f),
+    DEFAULT("Padrão", 13.5f, 22.0f),
+    WIDE("Ampla", 16.8f, 26.8f)
+}
+
+data class GameSettings(
+    val hdUltra: Boolean = true,
+    val showFps: Boolean = true,
+    val cameraZoom: CameraZoomLevel = CameraZoomLevel.DEFAULT,
+    val autoTargetMinionFirst: Boolean = false
 )
 
 enum class AttackTargetMode {
@@ -431,11 +463,15 @@ data class HudSnapshot(
     val winnerTeam: Team? = null,
     val scoreboard: List<HeroScoreRow> = emptyList(),
     val towersDestroyedByOrder: Int = 0,
-    val towersDestroyedByDark: Int = 0
+    val towersDestroyedByDark: Int = 0,
+    val fps: Int = 60,
+    val minimapPings: List<MinimapDot> = emptyList(),
+    val dragonAlive: Boolean = true
 )
 
 data class PlayerCareerStats(
     val matchesPlayed: Int = 0,
     val wins: Int = 0,
-    val totalKills: Int = 0
+    val totalKills: Int = 0,
+    val bestKills: Int = 0
 )
