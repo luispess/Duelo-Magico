@@ -1,0 +1,22 @@
+<resources>
+    <string name="app_name">Duelo Mágico</string>
+    <string name="subtitle_arena">Arena 3D dos Bruxos</string>
+    <string name="btn_play">JOGAR</string>
+    <string name="btn_champions">CAMPEÕES</string>
+    <string name="btn_enter_battle">ENTRAR NA BATALHA</string>
+    <string name="btn_play_again">JOGAR NOVAMENTE</string>
+    <string name="btn_choose_champion">TROCAR BRUXO</string>
+    <string name="btn_resume">CONTINUAR</string>
+    <string name="btn_quit_match">SAIR DA PARTIDA</string>
+    <string name="label_order">ORDEM</string>
+    <string name="label_death_eaters">TREVAS</string>
+    <string name="label_victory">VITÓRIA</string>
+    <string name="label_defeat">DERROTA</string>
+    <string name="label_paused">PAUSADO</string>
+    <string name="desc_mute_audio">Alternar som</string>
+    <string name="desc_pause_game">Pausar partida</string>
+    <string name="desc_basic_attack">Ataque básico</string>
+    <string name="desc_recall_base">Retornar à base e curar</string>
+    <string name="desc_back">Voltar</string>
+    <string name="desc_arena_art">Pátio gótico do castelo ao entardecer</string>
+</resources>

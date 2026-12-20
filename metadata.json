@@ -1,0 +1,6 @@
+{
+  "name": "Duelo Mágico",
+  "description": "Jogo MOBA em 3D com bruxos inspirados no mundo de Harry Potter, batalhas 3v3, torres mágicas, feitiços em área e IA tática.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,402 @@
+package com.example.game.model
+
+object ChampionsData {
+    val HARRY = ChampionDef(
+        id = "harry",
+        name = "Harry Potter",
+        shortName = "Harry",
+        title = "O Eleito",
+        role = "Lutador / Mago",
+        house = "Grifinória",
+        defaultTeam = Team.ORDER,
+        maxHp = 780f,
+        maxMana = 320f,
+        moveSpeed = 7.4f,
+        attackDamage = 52f,
+        attackRange = 7.2f,
+        attackCooldown = 0.72f,
+        statAttack = 8,
+        statMagic = 8,
+        statDefense = 7,
+        robeColor = 0xFF8C1D24.toInt(),
+        robeAccentColor = 0xFFF0BE4A.toInt(),
+        hairColor = 0xFF1A1614.toInt(),
+        skinColor = 0xFFEBC3A2.toInt(),
+        wandGlowColor = 0xFFFF4B45.toInt(),
+        hasGlasses = true,
+        skills = listOf(
+            SkillDef(
+                slot = SkillSlot.Q,
+                name = "Expelliarmus",
+                shortDesc = "Raio escarlate que atordoa e empurra o alvo",
+                cooldown = 4.5f,
+                manaCost = 40f,
+                range = 10.5f,
+                radius = 1.4f,
+                baseDamage = 115f,
+                stunDuration = 0.9f,
+                effectType = SkillEffectType.PROJECTILE,
+                colorRgb = 0xFFFF3A3A.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.W,
+                name = "Estupefaça",
+                shortDesc = "Feixe atordoante veloz que perfura inimigos",
+                cooldown = 6.5f,
+                manaCost = 55f,
+                range = 12.0f,
+                radius = 1.6f,
+                baseDamage = 135f,
+                stunDuration = 0.6f,
+                effectType = SkillEffectType.BEAM,
+                colorRgb = 0xFFFF6E40.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.E,
+                name = "Patronum",
+                shortDesc = "Onda prateada que fere em área e concede escudo",
+                cooldown = 12.0f,
+                manaCost = 80f,
+                range = 0f,
+                radius = 6.8f,
+                baseDamage = 180f,
+                shieldAmount = 220f,
+                speedBoost = 1.35f,
+                effectType = SkillEffectType.SHIELD_HEAL,
+                colorRgb = 0xFFCBE8FF.toInt()
+            )
+        )
+    )
+
+    val HERMIONE = ChampionDef(
+        id = "hermione",
+        name = "Hermione Granger",
+        shortName = "Hermione",
+        title = "Sábia Arcana",
+        role = "Maga / Suporte",
+        house = "Grifinória",
+        defaultTeam = Team.ORDER,
+        maxHp = 690f,
+        maxMana = 420f,
+        moveSpeed = 7.2f,
+        attackDamage = 46f,
+        attackRange = 8.4f,
+        attackCooldown = 0.78f,
+        statAttack = 6,
+        statMagic = 10,
+        statDefense = 6,
+        robeColor = 0xFF7B1B22.toInt(),
+        robeAccentColor = 0xFFE5A93B.toInt(),
+        hairColor = 0xFF4F2E1A.toInt(),
+        skinColor = 0xFFEEC8A8.toInt(),
+        wandGlowColor = 0xFFFFC857.toInt(),
+        hasFloatingBook = true,
+        skills = listOf(
+            SkillDef(
+                slot = SkillSlot.Q,
+                name = "Leviosa",
+                shortDesc = "Explosão de energia que atordoa em área",
+                cooldown = 5.0f,
+                manaCost = 45f,
+                range = 10.0f,
+                radius = 3.2f,
+                baseDamage = 105f,
+                stunDuration = 1.1f,
+                effectType = SkillEffectType.AOE_BURST,
+                colorRgb = 0xFFFFD166.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.W,
+                name = "Protego",
+                shortDesc = "Escudo dourado e cura para aliados próximos",
+                cooldown = 8.5f,
+                manaCost = 65f,
+                range = 0f,
+                radius = 7.5f,
+                baseDamage = 0f,
+                healAmount = 165f,
+                shieldAmount = 190f,
+                effectType = SkillEffectType.SHIELD_HEAL,
+                colorRgb = 0xFF5CF0B2.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.E,
+                name = "Incendio",
+                shortDesc = "Chamas sagradas que queimam o terreno",
+                cooldown = 11.0f,
+                manaCost = 85f,
+                range = 9.5f,
+                radius = 4.4f,
+                baseDamage = 195f,
+                slowDuration = 1.5f,
+                effectType = SkillEffectType.GROUND_ZONE,
+                colorRgb = 0xFFFF7A1A.toInt()
+            )
+        )
+    )
+
+    val DUMBLEDORE = ChampionDef(
+        id = "dumbledore",
+        name = "Albus Dumbledore",
+        shortName = "Dumbledore",
+        title = "Mestre das Varinhas",
+        role = "Mago / Controle",
+        house = "Ordem da Fênix",
+        defaultTeam = Team.ORDER,
+        maxHp = 730f,
+        maxMana = 460f,
+        moveSpeed = 7.0f,
+        attackDamage = 55f,
+        attackRange = 8.8f,
+        attackCooldown = 0.80f,
+        statAttack = 7,
+        statMagic = 10,
+        statDefense = 7,
+        robeColor = 0xFF423175.toInt(),
+        robeAccentColor = 0xFFF2C959.toInt(),
+        hairColor = 0xFFEBEFF5.toInt(),
+        skinColor = 0xFFEAC2A4.toInt(),
+        wandGlowColor = 0xFFFFE57F.toInt(),
+        hasWizardHat = true,
+        hasLongBeard = true,
+        hasGlasses = true,
+        skills = listOf(
+            SkillDef(
+                slot = SkillSlot.Q,
+                name = "Fênix",
+                shortDesc = "Onda solar ardente que cruza a linha inimiga",
+                cooldown = 5.0f,
+                manaCost = 50f,
+                range = 12.0f,
+                radius = 2.0f,
+                baseDamage = 135f,
+                effectType = SkillEffectType.PROJECTILE,
+                colorRgb = 0xFFFFB020.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.W,
+                name = "Aparatar",
+                shortDesc = "Teleporte rápido com explosão arcana ao chegar",
+                cooldown = 7.5f,
+                manaCost = 55f,
+                range = 9.0f,
+                radius = 4.2f,
+                baseDamage = 110f,
+                slowDuration = 1.4f,
+                effectType = SkillEffectType.DASH_BLAST,
+                colorRgb = 0xFF7CB8FF.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.E,
+                name = "Tempestade",
+                shortDesc = "Chuva de raios ancestrais devastadora em área",
+                cooldown = 13.5f,
+                manaCost = 95f,
+                range = 10.5f,
+                radius = 5.8f,
+                baseDamage = 260f,
+                stunDuration = 1.0f,
+                effectType = SkillEffectType.AOE_BURST,
+                colorRgb = 0xFFFFF0A8.toInt()
+            )
+        )
+    )
+
+    val VOLDEMORT = ChampionDef(
+        id = "voldemort",
+        name = "Lord Voldemort",
+        shortName = "Voldemort",
+        title = "Lorde das Trevas",
+        role = "Mago / Assassino",
+        house = "Comensais",
+        defaultTeam = Team.DARK,
+        maxHp = 710f,
+        maxMana = 400f,
+        moveSpeed = 7.5f,
+        attackDamage = 58f,
+        attackRange = 8.4f,
+        attackCooldown = 0.74f,
+        statAttack = 9,
+        statMagic = 10,
+        statDefense = 5,
+        robeColor = 0xFF14181F.toInt(),
+        robeAccentColor = 0xFF28E08E.toInt(),
+        hairColor = 0xFF12161D.toInt(),
+        skinColor = 0xFFD9DEE3.toInt(),
+        wandGlowColor = 0xFF28FF85.toInt(),
+        isHooded = true,
+        skills = listOf(
+            SkillDef(
+                slot = SkillSlot.Q,
+                name = "Crucio",
+                shortDesc = "Raio esmeralda que fere e desacelera o inimigo",
+                cooldown = 4.8f,
+                manaCost = 45f,
+                range = 11.0f,
+                radius = 1.4f,
+                baseDamage = 125f,
+                slowDuration = 2.0f,
+                effectType = SkillEffectType.PROJECTILE,
+                colorRgb = 0xFF28F088.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.W,
+                name = "Nagini",
+                shortDesc = "Poça venenosa serpentina de dano contínuo",
+                cooldown = 7.5f,
+                manaCost = 60f,
+                range = 9.5f,
+                radius = 4.0f,
+                baseDamage = 120f,
+                slowDuration = 1.5f,
+                effectType = SkillEffectType.GROUND_ZONE,
+                colorRgb = 0xFF1EC470.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.E,
+                name = "Avada",
+                shortDesc = "Feixe mortal verde de execução massiva",
+                cooldown = 14.0f,
+                manaCost = 95f,
+                range = 14.0f,
+                radius = 2.1f,
+                baseDamage = 310f,
+                effectType = SkillEffectType.BEAM,
+                colorRgb = 0xFF00FF6A.toInt()
+            )
+        )
+    )
+
+    val SNAPE = ChampionDef(
+        id = "snape",
+        name = "Severus Snape",
+        shortName = "Snape",
+        title = "Mestre das Poções",
+        role = "Feiticeiro / Lutador",
+        house = "Sonserina",
+        defaultTeam = Team.DARK,
+        maxHp = 810f,
+        maxMana = 350f,
+        moveSpeed = 7.2f,
+        attackDamage = 54f,
+        attackRange = 7.0f,
+        attackCooldown = 0.72f,
+        statAttack = 8,
+        statMagic = 8,
+        statDefense = 8,
+        robeColor = 0xFF1B1E2A.toInt(),
+        robeAccentColor = 0xFF9E6BFF.toInt(),
+        hairColor = 0xFF111116.toInt(),
+        skinColor = 0xFFE3C8B2.toInt(),
+        wandGlowColor = 0xFFAD74FF.toInt(),
+        skills = listOf(
+            SkillDef(
+                slot = SkillSlot.Q,
+                name = "Sectumsempra",
+                shortDesc = "Corte sombrio perfurante de alto dano",
+                cooldown = 4.6f,
+                manaCost = 42f,
+                range = 9.5f,
+                radius = 1.7f,
+                baseDamage = 132f,
+                effectType = SkillEffectType.BEAM,
+                colorRgb = 0xFFB478FF.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.W,
+                name = "Elixir",
+                shortDesc = "Neblina alquímica que fere inimigos e cura você",
+                cooldown = 8.0f,
+                manaCost = 60f,
+                range = 0f,
+                radius = 5.0f,
+                baseDamage = 95f,
+                healAmount = 145f,
+                effectType = SkillEffectType.GROUND_ZONE,
+                colorRgb = 0xFF4CD997.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.E,
+                name = "Legilimens",
+                shortDesc = "Pulso psíquico que atordoa inimigos em volta",
+                cooldown = 12.0f,
+                manaCost = 75f,
+                range = 0f,
+                radius = 6.2f,
+                baseDamage = 175f,
+                stunDuration = 1.4f,
+                effectType = SkillEffectType.AOE_BURST,
+                colorRgb = 0xFF8C52FF.toInt()
+            )
+        )
+    )
+
+    val DRACO = ChampionDef(
+        id = "draco",
+        name = "Draco Malfoy",
+        shortName = "Draco",
+        title = "Duelista Prateado",
+        role = "Atirador / Veloz",
+        house = "Sonserina",
+        defaultTeam = Team.DARK,
+        maxHp = 680f,
+        maxMana = 310f,
+        moveSpeed = 8.0f,
+        attackDamage = 57f,
+        attackRange = 8.6f,
+        attackCooldown = 0.60f,
+        statAttack = 9,
+        statMagic = 7,
+        statDefense = 5,
+        robeColor = 0xFF144234.toInt(),
+        robeAccentColor = 0xFFCDE0DA.toInt(),
+        hairColor = 0xFFEAE3C2.toInt(),
+        skinColor = 0xFFEFD2BA.toInt(),
+        wandGlowColor = 0xFF5CF2B8.toInt(),
+        skills = listOf(
+            SkillDef(
+                slot = SkillSlot.Q,
+                name = "Rictusempra",
+                shortDesc = "Disparo prateado ultrarrápido de alto alcance",
+                cooldown = 4.0f,
+                manaCost = 36f,
+                range = 11.5f,
+                radius = 1.4f,
+                baseDamage = 110f,
+                effectType = SkillEffectType.PROJECTILE,
+                colorRgb = 0xFFD0F0E4.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.W,
+                name = "Serpensortia",
+                shortDesc = "Conjura energia viperina explosiva em área",
+                cooldown = 6.8f,
+                manaCost = 52f,
+                range = 10.0f,
+                radius = 3.5f,
+                baseDamage = 130f,
+                slowDuration = 1.6f,
+                effectType = SkillEffectType.AOE_BURST,
+                colorRgb = 0xFF3CE398.toInt()
+            ),
+            SkillDef(
+                slot = SkillSlot.E,
+                name = "Nimbus",
+                shortDesc = "Avanço ágil com escudo prateado e explosão",
+                cooldown = 9.5f,
+                manaCost = 60f,
+                range = 9.0f,
+                radius = 3.6f,
+                baseDamage = 120f,
+                shieldAmount = 160f,
+                speedBoost = 1.45f,
+                effectType = SkillEffectType.DASH_BLAST,
+                colorRgb = 0xFF8CFFD2.toInt()
+            )
+        )
+    )
+
+    val ALL = listOf(HARRY, HERMIONE, DUMBLEDORE, VOLDEMORT, SNAPE, DRACO)
+
+    fun byId(id: String): ChampionDef = ALL.firstOrNull { it.id == id } ?: HARRY
+}
